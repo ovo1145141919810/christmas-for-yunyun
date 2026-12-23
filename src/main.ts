@@ -1,157 +1,64 @@
-import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { advanceBlowProgress, MicrophoneBlowDetector } from './audio/blowDetector';
 import { ChristmasSoundEngine } from './audio/soundEngine';
 import { GIFT_CONFIG, WALL_THEMES } from './config/themes';
 import { KeepsakeModalController } from './keepsake/modal';
-import { buildCompanions } from './scene/companions';
-import { buildFairyActor } from './scene/fairyActor';
-import { buildRoom, type InteractiveRegistration } from './scene/roomBuilder';
-import { buildTabletopProps } from './scene/tabletopProps';
-import { buildTreeAndBows } from './scene/treeAndBows';
+import { ParlourStage25D } from './scene/parlourStage';
+import { findHotspotAt } from './scene/stageHotspots';
 import './styles/main.css';
 import type { FocusTargetId, InteractiveId, WallThemeId } from './types';
 import { HudController } from './ui/hud';
-import { computeResponsiveCamera, FOCUS_CAMERA_PRESETS } from './ui/viewport';
 
+const stagePlane = document.getElementById('stage-plane') as HTMLDivElement;
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud-root') as HTMLDivElement;
 
-// Cap pixel ratio <= 1.75 for crisp yet cool 60fps mobile GPU performance
-const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
-
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: true,
-  powerPreference: 'high-performance',
-  preserveDrawingBuffer: true, // Enables clean snapshot export
-});
-renderer.setPixelRatio(pixelRatio);
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
-
-const scene = new THREE.Scene();
-const initialTheme = WALL_THEMES['holly-green'];
-scene.background = new THREE.Color(initialTheme.fogColor);
-scene.fog = new THREE.FogExp2(initialTheme.fogColor, 0.032);
-
-const initialCam = computeResponsiveCamera(window.innerWidth, window.innerHeight);
-const camera = new THREE.PerspectiveCamera(
-  initialCam.fov,
-  window.innerWidth / Math.max(1, window.innerHeight),
-  0.1,
-  35,
-);
-camera.position.set(...initialCam.position);
-
-// Lightweight post-processing bloom matching christmas-parlour's warm glow
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.42,
-  0.62,
-  0.74,
-);
-composer.addPass(bloomPass);
-composer.addPass(new OutputPass());
-
-// Interactive raycast registry
-interface InteractiveEntry {
-  object: THREE.Object3D;
-  id: InteractiveId;
-  subId?: string;
-}
-const interactiveEntries: InteractiveEntry[] = [];
-const registerInteractive = (reg: InteractiveRegistration) => {
-  interactiveEntries.push(reg);
-};
-
-// Audio & Blow engines
 const soundEngine = new ChristmasSoundEngine();
 const blowDetector = new MicrophoneBlowDetector();
 
-// Build all scene modules
-const room = buildRoom(registerInteractive, initialTheme, pixelRatio);
-scene.add(room.group);
-
-const treeAndBows = buildTreeAndBows(registerInteractive, pixelRatio);
-scene.add(treeAndBows.group);
-
 let hud!: HudController;
-let fairy!: ReturnType<typeof buildFairyActor>;
 
 const onAllCandlesOut = () => {
   soundEngine.playPuffSfx();
   hud.markEggFound('cake');
   hud.updateCakePanel(0, 1, blowDetector.status);
-  hud.showToast('✨ 愿望收到啦！看，小精灵从星光里飞出来了～');
+  hud.showToast('✨ 蜡烛全部吹灭啦！动漫男生小精灵带着悄悄话飞出来了～');
 
   window.setTimeout(() => {
-    fairy.summon();
+    stage.summonFairy();
     hud.markEggFound('fairy');
     hud.showFairySubtitle(true, GIFT_CONFIG.fairyDefaultMessage);
-    void soundEngine.playFairyVoice(() => {
-      fairy.setSpeaking(false, 0);
-    }).then((mode) => {
-      fairy.setSpeaking(true, 0.35);
-      if (mode === 'recording') {
-        hud.showToast('🧚 正在播放专属语音悄悄话...');
-      }
-    });
-  }, 550);
+    stage.setFairySpeaking(true, 0.35);
+    void soundEngine
+      .playFairyVoice(() => {
+        stage.setFairySpeaking(false, 0);
+      })
+      .then((mode) => {
+        if (mode === 'recording') {
+          hud.showToast('🎙️ 小精灵正在为你播放专属语音悄悄话...');
+        }
+      });
+  }, 500);
 };
 
-const tabletop = buildTabletopProps(registerInteractive, onAllCandlesOut);
-scene.add(tabletop.group);
+const stage = new ParlourStage25D(stagePlane, canvas, {
+  onAllCandlesExtinguished: onAllCandlesOut,
+});
 
-fairy = buildFairyActor(tabletop.cakeWorldPos, registerInteractive);
-scene.add(fairy.group);
-
-const companions = buildCompanions(registerInteractive, initialTheme);
-scene.add(companions.group);
-
-// Camera focus & subtle 2.5D parallax state
-let focusTarget: FocusTargetId = 'overview';
-const camCurrentPos = new THREE.Vector3(...initialCam.position);
-const camCurrentLook = new THREE.Vector3(...initialCam.target);
-const camDesiredPos = new THREE.Vector3(...initialCam.position);
-const camDesiredLook = new THREE.Vector3(...initialCam.target);
-let desiredFov = initialCam.fov;
-
-let parallaxYaw = 0;
-let parallaxPitch = 0;
-let targetYaw = 0;
-let targetPitch = 0;
-
-// Manual fallback blow state (when user holds or taps the blow button)
+// Manual blow fallback state
 let manualBlowHolding = false;
 let manualBlowProgress = 0;
 
 const setFocus = (target: FocusTargetId) => {
-  focusTarget = target;
+  stage.setFocusTarget(target);
   if (target === 'overview') {
-    const resp = computeResponsiveCamera(window.innerWidth, window.innerHeight);
-    camDesiredPos.set(...resp.position);
-    camDesiredLook.set(...resp.target);
-    desiredFov = resp.fov;
     blowDetector.stop();
     manualBlowHolding = false;
-  } else {
-    const preset = FOCUS_CAMERA_PRESETS[target];
-    camDesiredPos.set(...preset.position);
-    camDesiredLook.set(...preset.target);
-    desiredFov = preset.fov;
   }
   hud.setFocusTarget(target);
   if (target === 'cake') {
-    const lit = tabletop.getLitCandleCount();
+    const lit = stage.getLitCandleCount();
     hud.updateCakePanel(lit, lit === 0 ? 1 : manualBlowProgress, blowDetector.status);
-    if (lit === 0 && fairy.getState() !== 'hidden') {
+    if (lit === 0 && stage.isFairyActive()) {
       hud.showFairySubtitle(true);
     }
   }
@@ -159,24 +66,23 @@ const setFocus = (target: FocusTargetId) => {
 
 // Keepsake modal mounted on document.body so HUD re-renders never detach it
 const keepsakeModal = new KeepsakeModalController(document.body, () => {
-  if (focusTarget === 'heartbox') setFocus('overview');
+  if (stage.getFocusTarget() === 'heartbox') setFocus('overview');
 });
 
 const triggerReplayFairy = () => {
   soundEngine.unlock();
-  if (fairy.getState() === 'hidden') fairy.summon();
+  if (!stage.isFairyActive()) stage.summonFairy();
   hud.showFairySubtitle(true, GIFT_CONFIG.fairyDefaultMessage);
-  fairy.setSpeaking(true, 0.35);
+  stage.setFairySpeaking(true, 0.35);
   void soundEngine.playFairyVoice(() => {
-    fairy.setSpeaking(false, 0);
+    stage.setFairySpeaking(false, 0);
   });
 };
 
 const handleRelightCandles = () => {
   soundEngine.unlock();
   soundEngine.stopFairyVoice();
-  fairy.dismiss();
-  tabletop.relightCandles();
+  stage.relightCandles();
   blowDetector.resetProgress();
   manualBlowProgress = 0;
   hud.showFairySubtitle(false);
@@ -187,31 +93,24 @@ const handleRelightCandles = () => {
 };
 
 const handleThemeChange = (id: WallThemeId) => {
-  const theme = WALL_THEMES[id];
-  room.applyTheme(theme);
-  companions.applyTheme(theme);
-  scene.background = new THREE.Color(theme.fogColor);
-  if (scene.fog instanceof THREE.FogExp2) {
-    scene.fog.color.setHex(theme.fogColor);
-  }
-  hud.showToast(`🎨 已切换墙色：${theme.name}`);
+  stage.setTheme(id);
+  hud.showToast(`🎨 已切换氛围：${WALL_THEMES[id].name}`);
 };
 
 const handleTreeBurst = () => {
   soundEngine.unlock();
-  treeAndBows.explodeTree();
+  stage.explodeTree();
   soundEngine.playBowBurstSfx();
   hud.markEggFound('tree');
-  hud.showToast('🎀 圣诞树炸开啦！漫天粉色蝴蝶结送给 Yunyun ✨');
+  hud.showToast('🎀 圣诞树炸开啦！漫天粉色丝绸蝴蝶结送给 Yunyun ✨');
 };
 
-// Initialize HUD
 hud = new HudController(hudRoot, {
   onSelectTheme: handleThemeChange,
   onTreeBurst: handleTreeBurst,
   onCycleTreeMode: () => {
     soundEngine.unlock();
-    const mode = treeAndBows.cycleLightMode();
+    const mode = stage.cycleTreeLightMode();
     soundEngine.playCuteChime(88);
     const label =
       mode === 'warm-gold' ? '暖金星芒' : mode === 'pink-dream' ? '粉金甜梦' : '复古彩灯';
@@ -219,21 +118,21 @@ hud = new HudController(hudRoot, {
   },
   onFireSlider: (val) => {
     soundEngine.unlock();
-    room.setFireIntensity(val);
+    stage.setFireIntensity(val);
     soundEngine.setFireLevel(val);
     hud.markEggFound('fireplace');
   },
   onToggleFireSound: () => {
     soundEngine.unlock();
     const playing = soundEngine.toggleFireSound();
-    soundEngine.setFireLevel(room.getFireIntensity());
-    hud.updateFireUi(room.getFireIntensity(), playing);
+    soundEngine.setFireLevel(stage.getFireIntensity());
+    hud.updateFireUi(stage.getFireIntensity(), playing);
     hud.showToast(playing ? '🔥 炉火劈啪声已开启' : '🔇 炉火声已静音');
   },
   onToggleSpeaker: () => {
     soundEngine.unlock();
     const playing = soundEngine.toggleSpeakerMusic();
-    tabletop.setSpeakerPlaying(playing);
+    stage.setSpeakerPlaying(playing);
     hud.updateSpeakerUi(playing, soundEngine.getCurrentSong());
     hud.markEggFound('speaker');
     hud.showToast(
@@ -245,7 +144,7 @@ hud = new HudController(hudRoot, {
   onNextSong: () => {
     soundEngine.unlock();
     const song = soundEngine.nextSong();
-    tabletop.setSpeakerPlaying(true);
+    stage.setSpeakerPlaying(true);
     hud.updateSpeakerUi(true, song);
     hud.markEggFound('speaker');
     hud.showToast(`🎵 切歌：${song.subtitle}`);
@@ -258,9 +157,9 @@ hud = new HudController(hudRoot, {
   onStartMicBlow: () => {
     soundEngine.unlock();
     void blowDetector.start().then((status) => {
-      hud.updateCakePanel(tabletop.getLitCandleCount(), manualBlowProgress, status);
+      hud.updateCakePanel(stage.getLitCandleCount(), manualBlowProgress, status);
       if (status === 'listening') {
-        hud.showToast('🎤 对着手机麦克风轻轻吹气吧！');
+        hud.showToast('🎤 对着手机底部麦克风轻轻吹气吧！');
       } else {
         hud.showToast('✨ 可直接长按或轻点「吹灭」按钮哦～');
       }
@@ -272,13 +171,13 @@ hud = new HudController(hudRoot, {
   },
   onManualBlowEnd: () => {
     manualBlowHolding = false;
-    tabletop.setBlowForce(0);
+    stage.setBlowForce(0);
   },
   onManualBlowTap: () => {
     soundEngine.unlock();
-    if (tabletop.getLitCandleCount() <= 0) return;
+    if (stage.getLitCandleCount() <= 0) return;
     soundEngine.playPuffSfx();
-    const rem = tabletop.extinguishNextCandle();
+    const rem = stage.extinguishNextCandle();
     manualBlowProgress = (5 - rem) / 5;
     hud.updateCakePanel(rem, manualBlowProgress, blowDetector.status);
     if (rem > 0) {
@@ -289,7 +188,7 @@ hud = new HudController(hudRoot, {
   onReplayFairyVoice: triggerReplayFairy,
   onCycleWeather: () => {
     soundEngine.unlock();
-    const mode = room.cycleWeatherMode();
+    const mode = stage.cycleWeatherMode();
     soundEngine.playCuteChime(82);
     hud.markEggFound('window');
     const names = {
@@ -301,30 +200,29 @@ hud = new HudController(hudRoot, {
   },
   onSummonSleigh: () => {
     soundEngine.unlock();
-    room.summonSleigh();
+    stage.summonSleigh();
     soundEngine.playBellSfx();
     hud.markEggFound('sleigh');
     hud.showToast('🦌 圣诞老人的驯鹿雪橇正掠过窗外夜空！');
   },
   onOpenKeepsake: () => {
     soundEngine.unlock();
-    tabletop.pulseHeartBox();
+    stage.pulseHeartBox();
     hud.markEggFound('heartbox');
     setFocus('heartbox');
     keepsakeModal.open();
   },
   onReturnOverview: () => setFocus('overview'),
   onTakeSnapshot: () => {
-    composer.render();
     const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
+    a.href = stage.exportSnapshotDataUrl();
     a.download = `christmas-parlour-${GIFT_CONFIG.recipientName}.png`;
     a.click();
-    hud.showToast('📷 圣诞小屋留念照已保存！');
+    hud.showToast('📷 圣诞小屋高清留念照已保存！');
   },
 });
 
-// Object tap dispatch
+// Dispatch tap interactions on all 20 scene hotspots
 const handleObjectInteraction = (id: InteractiveId, subId?: string) => {
   soundEngine.unlock();
   hud.markEggFound(id);
@@ -334,7 +232,7 @@ const handleObjectInteraction = (id: InteractiveId, subId?: string) => {
       handleTreeBurst();
       break;
     case 'treestar':
-      treeAndBows.triggerStarMagic();
+      stage.triggerStarMagic();
       soundEngine.playFairySparkleChime();
       hud.showToast('⭐ 树顶八角星洒下整屋星光魔法！');
       break;
@@ -346,23 +244,23 @@ const handleObjectInteraction = (id: InteractiveId, subId?: string) => {
       triggerReplayFairy();
       break;
     case 'cinnamoroll':
-      tabletop.pokeCinnamoroll();
+      stage.pokeCinnamoroll();
       soundEngine.playCuteChime(91);
       setFocus('cinnamoroll');
-      hud.showToast('🐶 玉桂狗扑扇着大耳朵对 Yunyun 说圣诞快乐！');
+      hud.showToast('🐶 玉桂狗晃着大耳朵对 Yunyun 说圣诞快乐！');
       break;
     case 'speaker': {
       const playing = soundEngine.isMusicPlaying()
         ? (soundEngine.nextSong(), true)
         : soundEngine.toggleSpeakerMusic();
-      tabletop.setSpeakerPlaying(playing);
+      stage.setSpeakerPlaying(playing);
       hud.updateSpeakerUi(playing, soundEngine.getCurrentSong());
       setFocus('speaker');
       hud.showToast(`📻 复古喇叭：${soundEngine.getCurrentSong().subtitle}`);
       break;
     }
     case 'fireplace': {
-      const next = room.stokeFire();
+      const next = stage.stokeFire();
       soundEngine.setFireLevel(next);
       hud.updateFireUi(next, soundEngine.isFireSoundPlaying());
       soundEngine.playCuteChime(74);
@@ -370,34 +268,32 @@ const handleObjectInteraction = (id: InteractiveId, subId?: string) => {
       break;
     }
     case 'cat':
-      companions.petCat();
+      stage.petCat();
       soundEngine.playPurrSfx();
       setFocus('cat');
-      hud.showToast('🐈 小橘猫舒服地呼噜呼噜抬起下巴～');
+      hud.showToast('🐈 小橘猫舒服地呼噜呼噜，发出甜甜的暖光～');
       break;
     case 'stocking': {
       const idx = Number(subId?.split('-')[1] ?? 0);
-      room.pokeStocking(idx);
+      stage.pokeStocking(idx);
       soundEngine.playCuteChime(84 + idx * 2);
-      hud.showToast('🧦 圣诞袜晃呀晃，藏着甜甜的糖果惊喜！');
+      hud.showToast('🧦 圣诞袜蹦出亮晶晶的糖果与祝福！');
       break;
     }
     case 'gift': {
       const idx = Number(subId?.split('-')[1] ?? 0);
-      const open = treeAndBows.toggleGift(idx);
-      soundEngine.playCuteChime(open ? 88 : 79);
+      stage.pokeGift(idx);
+      soundEngine.playCuteChime(88);
       const blessings = [
-        '🎁 礼物里藏着：岁岁常欢愉！',
-        '🎁 礼物里藏着：万事皆胜意！',
-        '🎁 礼物里藏着：冬天有人暖手！',
-        '🎁 礼物里藏着：永远被偏爱！',
+        '🎁 礼物里藏着：岁岁常欢愉，万事皆胜意！',
+        '🎁 礼物里藏着：每个冬天都有人陪你暖手！',
       ];
-      hud.showToast(open ? blessings[idx % blessings.length] : '🎁 礼盒轻轻合上了丝带～');
+      hud.showToast(blessings[idx % blessings.length]);
       break;
     }
     case 'window': {
-      const mode = room.cycleWeatherMode();
-      room.summonSleigh();
+      const mode = stage.cycleWeatherMode();
+      stage.summonSleigh();
       soundEngine.playBellSfx();
       hud.markEggFound('sleigh');
       const label =
@@ -406,59 +302,58 @@ const handleObjectInteraction = (id: InteractiveId, subId?: string) => {
       break;
     }
     case 'bell':
-      room.ringBells();
+      stage.ringBells();
       soundEngine.playBellSfx();
-      hud.showToast('🔔 叮当叮当～平安夜黄铜双铃敲响祝福！');
+      hud.showToast('🔔 叮当叮当～窗檐黄铜双铃敲响平安夜祝福！');
       break;
     case 'rocker':
-      companions.rockChair();
+      stage.rockChair();
       soundEngine.playCuteChime(81);
       setFocus('rocker');
-      hud.showToast('⛄ 格纹摇椅上的小雪人悠闲摇了起来～');
+      hud.showToast('⛄ 格纹摇椅上的小雪人微笑着向你挥手～');
       break;
     case 'plush': {
       const which = (subId as 'teddy' | 'lion' | 'mouse') || 'teddy';
-      companions.pokePlush(which);
+      stage.pokePlush(which);
       soundEngine.playCuteChime(which === 'mouse' ? 93 : 83);
       if (which === 'teddy') {
         setFocus('teddy');
-        hud.showToast('🧸 泰迪熊张开双臂要抱抱！');
+        hud.showToast('🧸 泰迪熊张开双臂要给 Yunyun 一个大抱抱！');
       } else if (which === 'lion') {
-        hud.showToast('🦁 小狮子摇了摇蓬松鬃毛向你问好！');
+        hud.showToast('🦁 小狮子抖抖毛茸茸的鬃毛向你打招呼！');
       } else {
-        hud.showToast('🐭 树下的小老鼠欢快地蹦了两下！');
+        hud.showToast('🐭 圣诞树下的小老鼠探头送来平安夜问候！');
       }
       break;
     }
     case 'mantelCandle': {
       const idx = Number(subId?.split('-')[1] ?? 0);
-      const lit = room.toggleMantelCandle(idx);
+      const lit = stage.toggleMantelCandle(idx);
       if (lit) soundEngine.playCuteChime(86);
       else soundEngine.playPuffSfx();
-      hud.showToast(lit ? '🕯️ 壁炉烛台重新燃起暖光' : '💨 壁炉烛台轻轻吹灭了');
+      hud.showToast(lit ? '🕯️ 壁炉烛台重新燃起温暖摇曳的火光' : '💨 轻轻吹灭了壁炉上的黄铜烛台');
       break;
     }
     case 'snowglobe':
-      room.shakeSnowGlobe();
+      stage.shakeSnowGlobe();
       soundEngine.playFairySparkleChime();
-      hud.showToast('🔮 水晶球里下起了一场迷你雪花风暴！');
+      hud.showToast('🔮 玻璃水晶球里下起了一场梦幻迷你雪花风暴！');
       break;
     case 'candycane': {
       const idx = Number(subId?.split('-')[1] ?? 0);
-      companions.wobbleCandyCane(idx);
+      stage.wobbleCandyCane(idx);
       soundEngine.playCuteChime(90);
-      hud.showToast('🍬 薄荷味拐杖糖摇摇晃晃，甜度满分！');
+      hud.showToast('🍬 薄荷拐杖糖闪出甜滋滋的圣诞星光！');
       break;
     }
-    case 'storybook': {
-      const open = tabletop.toggleStorybook();
-      soundEngine.playCuteChime(open ? 85 : 77);
+    case 'storybook':
+      stage.pokeStorybook();
+      soundEngine.playCuteChime(85);
       setFocus('storybook');
-      hud.showToast(open ? '📖 《平安夜的提灯》立体雪国小镇展开啦！' : '📖 轻轻合上了圣诞故事书');
+      hud.showToast('📖 翻开《平安夜的提灯》，漫天星光从书页里浮了出来～');
       break;
-    }
     case 'heartbox':
-      tabletop.pulseHeartBox();
+      stage.pulseHeartBox();
       setFocus('heartbox');
       keepsakeModal.open();
       break;
@@ -467,13 +362,13 @@ const handleObjectInteraction = (id: InteractiveId, subId?: string) => {
   }
 };
 
-// Pointer / touch drag parallax + tap raycasting
-const raycaster = new THREE.Raycaster();
-const pointerNdc = new THREE.Vector2();
+// Pointer / touch drag 2.5D parallax & crisp tap hit-testing
 let pointerDown = false;
 let downX = 0;
 let downY = 0;
 let movedDist = 0;
+let dragPx = 0;
+let dragPy = 0;
 
 canvas.addEventListener('pointerdown', (e) => {
   pointerDown = true;
@@ -492,11 +387,11 @@ canvas.addEventListener('pointermove', (e) => {
     movedDist += Math.hypot(dx, dy);
     downX = e.clientX;
     downY = e.clientY;
-    targetYaw = THREE.MathUtils.clamp(targetYaw - dx * 0.0022, -0.22, 0.22);
-    targetPitch = THREE.MathUtils.clamp(targetPitch - dy * 0.0014, -0.09, 0.1);
+    dragPx = Math.max(-1, Math.min(1, dragPx + dx * 0.005));
+    dragPy = Math.max(-1, Math.min(1, dragPy + dy * 0.005));
+    stage.setParallax(dragPx, dragPy);
   } else if (e.pointerType === 'mouse') {
-    targetYaw = THREE.MathUtils.clamp(nx * 0.14, -0.18, 0.18);
-    targetPitch = THREE.MathUtils.clamp(-ny * 0.07, -0.08, 0.08);
+    stage.setParallax(nx * 0.65, ny * 0.55);
   }
 });
 
@@ -505,69 +400,43 @@ canvas.addEventListener('pointerup', (e) => {
   pointerDown = false;
   if (!wasTap) return;
 
-  const rect = canvas.getBoundingClientRect();
-  pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-  pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-  raycaster.setFromCamera(pointerNdc, camera);
-  const targets = interactiveEntries.map((item) => item.object);
-  const hits = raycaster.intersectObjects(targets, true);
-  if (hits.length === 0) return;
-
-  const hitObj = hits[0].object;
-  const matched = interactiveEntries.find((entry) => {
-    let cur: THREE.Object3D | null = hitObj;
-    while (cur) {
-      if (cur === entry.object) return true;
-      cur = cur.parent;
-    }
-    return false;
-  });
-
-  if (matched) {
-    handleObjectInteraction(matched.id, matched.subId);
+  const coord = stage.clientToNormalized(e.clientX, e.clientY);
+  if (!coord) return;
+  const hit = findHotspotAt(coord.nx, coord.ny, stage.isFairyActive());
+  if (hit) {
+    handleObjectInteraction(hit.id, hit.subId);
   }
 });
 
-// Keyboard shortcuts (Esc to return overview, Space for pink bow burst)
+// Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && focusTarget !== 'overview') {
+  if (e.key === 'Escape' && stage.getFocusTarget() !== 'overview') {
     setFocus('overview');
-  } else if (e.key === ' ' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+  } else if (
+    e.key === ' ' &&
+    document.activeElement?.tagName !== 'INPUT' &&
+    document.activeElement?.tagName !== 'TEXTAREA'
+  ) {
     e.preventDefault();
     handleTreeBurst();
   }
 });
 
-// Resize handler
-const onResize = () => {
-  const w = window.innerWidth;
-  const h = Math.max(1, window.innerHeight);
-  camera.aspect = w / h;
-  if (focusTarget === 'overview') {
-    const resp = computeResponsiveCamera(w, h);
-    camDesiredPos.set(...resp.position);
-    camDesiredLook.set(...resp.target);
-    desiredFov = resp.fov;
-  }
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-  composer.setSize(w, h);
-  hud.refreshOrientation();
-};
-window.addEventListener('resize', onResize);
-window.addEventListener('orientationchange', () => window.setTimeout(onResize, 120));
+window.addEventListener('resize', () => hud.refreshOrientation());
+window.addEventListener('orientationchange', () => window.setTimeout(() => hud.refreshOrientation(), 120));
 
-// Main animation loop
-const clock = new THREE.Clock();
+// Main 60fps animation loop
+let lastTs = performance.now();
+const startTs = lastTs;
 
-function animate(): void {
+function animate(now: number): void {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const elapsed = clock.getElapsedTime();
+  const dt = Math.min((now - lastTs) / 1000, 0.05);
+  const elapsed = (now - startTs) / 1000;
+  lastTs = now;
 
   // Sample microphone or manual hold blow when zoomed on cake
-  if (focusTarget === 'cake' && tabletop.getLitCandleCount() > 0) {
+  if (stage.getFocusTarget() === 'cake' && stage.getLitCandleCount() > 0) {
     let blowStrength = 0;
     let blowProg = manualBlowProgress;
 
@@ -576,70 +445,42 @@ function animate(): void {
       blowStrength = Math.max(blowStrength, sample.intensity);
       blowProg = Math.max(blowProg, sample.state.progress);
       const targetRem = 5 - sample.state.candlesExtinguished;
-      while (tabletop.getLitCandleCount() > targetRem) {
+      while (stage.getLitCandleCount() > targetRem) {
         soundEngine.playPuffSfx();
-        tabletop.extinguishNextCandle();
+        stage.extinguishNextCandle();
       }
       if (sample.state.completed) {
-        tabletop.extinguishAllCandles();
+        stage.extinguishAllCandles();
       }
     }
 
     if (manualBlowHolding) {
-      blowStrength = Math.max(blowStrength, 0.85);
+      blowStrength = Math.max(blowStrength, 0.88);
       const next = advanceBlowProgress(manualBlowProgress, 0.9, dt, 5);
       manualBlowProgress = next.progress;
       blowProg = Math.max(blowProg, manualBlowProgress);
       const targetRem = 5 - next.candlesExtinguished;
-      while (tabletop.getLitCandleCount() > targetRem) {
+      while (stage.getLitCandleCount() > targetRem) {
         soundEngine.playPuffSfx();
-        tabletop.extinguishNextCandle();
+        stage.extinguishNextCandle();
       }
       if (next.completed) {
         manualBlowHolding = false;
-        tabletop.extinguishAllCandles();
+        stage.extinguishAllCandles();
       }
     }
 
-    tabletop.setBlowForce(blowStrength);
-    hud.updateCakePanel(tabletop.getLitCandleCount(), blowProg, blowDetector.status);
+    stage.setBlowForce(blowStrength);
+    hud.updateCakePanel(stage.getLitCandleCount(), blowProg, blowDetector.status);
   }
 
-  // Update fairy lip-sync from audio analyser
+  // Real-time voice amplitude sync for anime-boy elf aura & speech motion
   if (soundEngine.isFairySpeaking()) {
-    fairy.setSpeaking(true, soundEngine.getVoiceAmplitude());
+    stage.setFairySpeaking(true, soundEngine.getVoiceAmplitude());
   }
 
-  // Update all 3D modules
-  room.update(elapsed, dt);
-  treeAndBows.update(elapsed, dt);
-  tabletop.update(elapsed, dt);
-  fairy.update(elapsed, dt);
-  companions.update(elapsed, dt);
-
-  // Smooth camera transition + gentle 2.5D parallax offset
-  const damp = Math.min(1, dt * 4.8);
-  parallaxYaw += (targetYaw - parallaxYaw) * damp;
-  parallaxPitch += (targetPitch - parallaxPitch) * damp;
-  const parallaxScale = focusTarget === 'overview' ? 1 : 0.24;
-
-  const goalPos = camDesiredPos.clone();
-  goalPos.x += parallaxYaw * 1.15 * parallaxScale;
-  goalPos.y += parallaxPitch * 0.65 * parallaxScale;
-
-  camCurrentPos.lerp(goalPos, damp);
-  camCurrentLook.lerp(camDesiredLook, damp);
-  camera.position.copy(camCurrentPos);
-  camera.lookAt(camCurrentLook);
-
-  if (Math.abs(camera.fov - desiredFov) > 0.05) {
-    camera.fov += (desiredFov - camera.fov) * damp;
-    camera.updateProjectionMatrix();
-  }
-
-  composer.render();
+  stage.update(elapsed, dt);
 }
 
-// Gentle welcome toast
-hud.showToast('🎄 欢迎来到送给 Yunyun 的圣诞小屋！点击任意物品试试吧～');
-animate();
+hud.showToast('🎄 欢迎来到送给 Yunyun 的圣诞小屋！点圣诞树、蛋糕、玉桂狗和喇叭试试吧～');
+requestAnimationFrame(animate);
