@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { advanceBlowProgress, computeBlowIntensity } from '../src/audio/blowDetector';
+
+describe('computeBlowIntensity', () => {
+  const sampleRate = 48000;
+  const fftSize = 1024;
+  const binHz = sampleRate / fftSize;
+
+  it('returns 0 for silence', () => {
+    const bins = new Uint8Array(512);
+    expect(computeBlowIntensity(bins, sampleRate, fftSize)).toBe(0);
+  });
+
+  it('rejects a narrow single-tone whistle/speech fundamental spike', () => {
+    const bins = new Uint8Array(512);
+    const spikeBin = Math.round(440 / binHz);
+    bins[spikeBin] = 220;
+    bins[spikeBin + 1] = 160;
+    expect(computeBlowIntensity(bins, sampleRate, fftSize)).toBe(0);
+  });
+
+  it('detects sustained broadband low-mid blowing breath turbulence', () => {
+    const bins = new Uint8Array(512);
+    const start = Math.floor(120 / binHz);
+    const end = Math.ceil(900 / binHz);
+    for (let i = start; i <= end; i++) {
+      bins[i] = 135;
+    }
+    const score = computeBlowIntensity(bins, sampleRate, fftSize);
+    expect(score).toBeGreaterThan(0.6);
+    expect(score).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('advanceBlowProgress', () => {
+  it('progressively extinguishes all 5 candles under steady blowing', () => {
+    let progress = 0;
+    let last = advanceBlowProgress(0, 0.85, 0.05, 5);
+    for (let step = 0; step < 30; step++) {
+      last = advanceBlowProgress(progress, 0.85, 0.05, 5);
+      progress = last.progress;
+    }
+    expect(last.completed).toBe(true);
+    expect(last.candlesExtinguished).toBe(5);
+  });
+
+  it('gently decays partial progress when user pauses blowing', () => {
+    const after = advanceBlowProgress(0.5, 0, 0.1, 5);
+    expect(after.progress).toBeLessThan(0.5);
+    expect(after.completed).toBe(false);
+  });
+});
