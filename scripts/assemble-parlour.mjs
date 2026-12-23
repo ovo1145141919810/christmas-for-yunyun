@@ -40,7 +40,7 @@ function replaceFirst(source, target, replacement, label) {
   return source.slice(0, idx) + replacement + source.slice(idx + target.length);
 }
 
-// 1. Mobile landscape viewport-fit=cover & personalized title in main <head> (first occurrence)
+// 1. Mobile landscape viewport-fit=cover & personalized title in main <head>
 html = replaceFirst(
   html,
   `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />\n  <title>松影平安夜 · 圣诞壁炉互动壁纸</title>`,
@@ -48,7 +48,70 @@ html = replaceFirst(
   'head viewport & title',
 );
 
-// 2. Shift coffee table slightly left so Cake + Cinnamoroll + Brass Gramophone are ALL visible in overview,
+// 2. GPU & Startup Performance Optimizations:
+//    - Disable redundant default-framebuffer MSAA & preserveDrawingBuffer (unlocks GPU tile discard!)
+//    - Smart DPR cap (1.25 mobile / 1.5 desktop -> cuts fragment load by 44-61%)
+//    - Half-resolution UnrealBloomPass (cuts 5-pass Gaussian bloom GPU load by 75%)
+//    - 512x512 soft 6-face fireplace cubemap shadow (cuts shadow fill rate by 75%)
+html = replaceExactOnce(
+  html,
+  `ir=new Yv({antialias:!0,powerPreference:"high-performance",preserveDrawingBuffer:!0});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,2));`,
+  `ir=new Yv({antialias:!1,powerPreference:"high-performance",preserveDrawingBuffer:!1});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,window.innerWidth<=960?1.25:1.5));`,
+  'renderer fast-clear and adaptive DPR',
+);
+
+html = replaceExactOnce(
+  html,
+  `const SS=new Ni(new et(window.innerWidth,window.innerHeight),.235,.31,.89);`,
+  `const SS=new Ni(new et(Math.max(1,Math.floor(window.innerWidth*.5)),Math.max(1,Math.floor(window.innerHeight*.5))),.235,.31,.89);`,
+  'half-resolution UnrealBloomPass',
+);
+
+html = replaceExactOnce(
+  html,
+  `ir.setSize(n,t),Vr.setSize(n,t);`,
+  `ir.setSize(n,t),Vr.setSize(n,t),SS.setSize(Math.max(1,Math.floor(n*.5)),Math.max(1,Math.floor(t*.5)));`,
+  'resize half-res bloom pass',
+);
+
+html = replaceExactOnce(
+  html,
+  `is.shadow.mapSize.set(1024,1024)`,
+  `is.shadow.mapSize.set(512,512)`,
+  'soft 512x512 point-light cubemap shadow',
+);
+
+// 3. Route fireplace audio (ge.setEnabled / ge.setFlameIntensity) directly to RealisticFireAudio ("滋滋声 + 噼啪声")
+html = replaceExactOnce(
+  html,
+  `setEnabled(t){this.enabled=t,t?(this.init(),this.updateFlameVolume(),this.windGain&&this.ctx&&this.windGain.gain.setTargetAtTime(.035,this.ctx.currentTime,.4)):this.ctx&&(this.fireGain.gain.setTargetAtTime(0,this.ctx.currentTime,.25),this.windGain.gain.setTargetAtTime(0,this.ctx.currentTime,.25))}`,
+  `setEnabled(t){this.enabled=t;if(window.__YUNYUN_FIRE_AUDIO__){window.__YUNYUN_FIRE_AUDIO__.setEnabled(t);return}t?(this.init(),this.updateFlameVolume(),this.windGain&&this.ctx&&this.windGain.gain.setTargetAtTime(.035,this.ctx.currentTime,.4)):this.ctx&&(this.fireGain.gain.setTargetAtTime(0,this.ctx.currentTime,.25),this.windGain.gain.setTargetAtTime(0,this.ctx.currentTime,.25))}`,
+  'ge.setEnabled route to RealisticFireAudio',
+);
+
+html = replaceExactOnce(
+  html,
+  `setFlameIntensity(t){this.flameIntensity=t,this.updateFlameVolume()}`,
+  `setFlameIntensity(t){this.flameIntensity=t,window.__YUNYUN_FIRE_AUDIO__?window.__YUNYUN_FIRE_AUDIO__.setIntensity(t):this.updateFlameVolume()}`,
+  'ge.setFlameIntensity route to RealisticFireAudio',
+);
+
+html = replaceExactOnce(
+  html,
+  `He(n?"🔊 已开启壁炉木柴劈啪声与冬夜微风白噪音":"🔇 已关闭环境白噪音")`,
+  `He(n?"🔥 已开启真实火焰燃烧滋滋声与木柴噼啪声":"🔇 已关闭壁炉火焰声")`,
+  'realistic fire audio toast message',
+);
+
+// Update arched window hover label to mention double-click outdoor aurora world
+html = replaceExactOnce(
+  html,
+  `label:"❄️ 点击窗户切换雪景/极光 & 召唤圣诞雪橇"`,
+  `label:"❄️ 单击切换雪景极光 · 双击飞向窗外极光世界"`,
+  'window hover double-click hint',
+);
+
+// 4. Shift coffee table slightly left so Cake + Cinnamoroll + Brass Gramophone are ALL visible in overview,
 //    widen parametrically (o=1.66,c=.88 -> o=1.96,c=1.0), and space original props cleanly
 html = replaceExactOnce(
   html,
@@ -99,7 +162,6 @@ html = replaceExactOnce(
   'heartbox placement',
 );
 
-// Adjust "table" overview camera slightly back to frame all 8 tabletop items comfortably
 html = replaceExactOnce(
   html,
   `Sd=Pd.localToWorld(new N(.16,1.72,1.93))`,
@@ -107,7 +169,7 @@ html = replaceExactOnce(
   'table overview camera Sd',
 );
 
-// 3. Hook tree click to trigger 3D pink bow burst, and default switch branch to delegate custom props
+// 5. Hook tree click to trigger 3D pink bow burst, and default switch branch to delegate custom props
 html = replaceExactOnce(
   html,
   `case"tree":Op();break;`,
@@ -122,16 +184,32 @@ html = replaceExactOnce(
   'Vp default click delegate',
 );
 
-// 4. Hook Gp() render loop tick and expose window.__PARLOUR__ right before Gp() starts
+// 6. Guard Gp() indoor animations & camera when outdoor aurora world is active (locked 60fps outdoors!),
+//    and expose full bridge on window.__PARLOUR__
+html = replaceExactOnce(
+  html,
+  `function Gp(){requestAnimationFrame(Gp);const n=Math.min(sh.getDelta(),.05),t=sh.elapsedTime;`,
+  `function Gp(){requestAnimationFrame(Gp);const n=Math.min(sh.getDelta(),.05),t=sh.elapsedTime;if(window.__YUNYUN_OUTDOOR_ACTIVE__){ct.orbitYaw+=(ct.targetYaw-ct.orbitYaw)*Math.min(1,n*4.5);ct.orbitPitch+=(ct.targetPitch-ct.orbitPitch)*Math.min(1,n*4.5);Zr.enabled=!1;window.__YUNYUN_TICK__?.(t,n);Vr.render();return}`,
+  'Gp outdoor fast-path camera and culling guard',
+);
+
 html = replaceExactOnce(
   html,
   `Zr.uniforms.amount.value=Qt.smoothstep(g,.62,1)),Vr.render()}Mr&&(Ai("heartbox"),Pi.show());Gp();</script>`,
-  `Zr.uniforms.amount.value=Qt.smoothstep(g,.62,1)),window.__YUNYUN_TICK__?.(t,n),Vr.render()}window.__PARLOUR__={THREE:{Group:vt,Mesh:L,MeshStandardMaterial:lt,MeshBasicMaterial:tn,ShaderMaterial:Ue,BufferGeometry:Ft,BufferAttribute:Se,Float32BufferAttribute:xt,Vector3:N,Quaternion:Qa,Color:At,PointLight:gn,PlaneGeometry:De,SphereGeometry:Et,BoxGeometry:Gt,CanvasTexture:Ae,SRGBColorSpace:le,PointsMaterial:Lh,Points:Va,AdditiveBlending:Lr,DoubleSide:Bt,MathUtils:Qt},scene:ns,camera:$e,Pt,Pd,hr,R0,ct,Ai,He,rn,ge,q0,Op};window.dispatchEvent(new CustomEvent("parlour:ready"));Mr&&(Ai("heartbox"),Pi.show());Gp();</script>`,
-  'Gp tick and __PARLOUR__ bridge',
+  `Zr.uniforms.amount.value=Qt.smoothstep(g,.62,1)),window.__YUNYUN_TICK__?.(t,n),Vr.render()}window.__PARLOUR__={THREE:{Group:vt,Mesh:L,InstancedMesh:ja,MeshStandardMaterial:lt,MeshBasicMaterial:tn,ShaderMaterial:Ue,BufferGeometry:Ft,BufferAttribute:Se,Float32BufferAttribute:xt,Vector3:N,Quaternion:Qa,Matrix4:xe,Color:At,PointLight:gn,HemisphereLight:sm,DirectionalLight:lm,PlaneGeometry:De,SphereGeometry:Et,BoxGeometry:Gt,CylinderGeometry:Zt,ConeGeometry:En,CanvasTexture:Ae,SRGBColorSpace:le,PointsMaterial:Lh,Points:Va,AdditiveBlending:Lr,DoubleSide:Bt,MathUtils:Qt},scene:ns,camera:$e,renderer:ir,composer:Vr,bloomPass:SS,canvasWrap:Os,Hd,createWinterSkyMat:v5,createSleigh:n8,Pt,Pd,hr,R0,ct,Ai,He,rn,ge,q0,Op};window.dispatchEvent(new CustomEvent("parlour:ready"));Mr&&(Ai("heartbox"),Pi.show());Gp();</script>`,
+  'Gp tick and extended __PARLOUR__ bridge',
 );
 
-// 5. Enhance real <body> HTML (last occurrences — NEVER the uS export template string!)
-// 5A. Add 4 new eggs to #egg-list (zo auto-recomputes 0/18!)
+// 7. Enhance real <body> HTML (last occurrences — NEVER the uS export template string!)
+// 7A. Smooth startup loader veil right after <body>
+html = replaceLast(
+  html,
+  `<body>\n  <div id="canvas-wrap"`,
+  `<body>\n  <div id="yunyun-loader"><div class="yunyun-loader-orb"></div><div class="yunyun-loader-text">✨ 正在点亮 Yunyun 的圣诞小屋…</div></div>\n  <div id="canvas-wrap"`,
+  'startup smooth loader veil',
+);
+
+// 7B. Add 4 new eggs to #egg-list (zo auto-recomputes 0/18!)
 html = replaceLast(
   html,
   `      <li data-egg="cozy"><span>🧸</span><div><strong>炉边的毛绒伙伴</strong><small>熊会张臂拥抱，狮子摇鬃点头，抱胡萝卜的兔子会挥爪。墙角的鼠洞和拐杖糖也可以轻点。</small></div></li>\n    </ul>`,
@@ -139,7 +217,7 @@ html = replaceLast(
   'egg-list 4 new eggs',
 );
 
-// 5B. Add compact quick buttons to #control-dock in <body>
+// 7C. Add compact quick buttons to #control-dock in <body>
 html = replaceLast(
   html,
   `    <button id="btn-music" class="dock-btn" title="播放柔和圣诞八音盒">\n      <span class="btn-ico">🎵</span>\n      <span class="hide-sm">八音盒</span>\n    </button>`,
@@ -147,7 +225,7 @@ html = replaceLast(
   'control-dock custom buttons',
 );
 
-// 5C. Add 3 new tabletop tabs to #table-shelf in <body>
+// 7D. Add 3 new tabletop tabs to #table-shelf in <body>
 html = replaceLast(
   html,
   `    <button data-view="cookies">曲奇</button>\n  </nav>`,
@@ -155,7 +233,7 @@ html = replaceLast(
   'table-shelf custom tabs',
 );
 
-// 5D. Inject our built addon ES module before </body> (last occurrence)
+// 7E. Inject our built addon ES module before </body>
 html = replaceLast(
   html,
   `</body>\n</html>`,

@@ -252,6 +252,7 @@ export function parseGlb(buffer: ArrayBuffer): ParsedGlb {
 export interface ParlourThreeApi {
   Group: new () => any;
   Mesh: new (geo: any, mat: any) => any;
+  InstancedMesh: new (geo: any, mat: any, count: number) => any;
   MeshStandardMaterial: new (params: Record<string, any>) => any;
   MeshBasicMaterial: new (params: Record<string, any>) => any;
   ShaderMaterial: new (params: Record<string, any>) => any;
@@ -260,11 +261,16 @@ export interface ParlourThreeApi {
   Float32BufferAttribute: new (array: ArrayLike<number>, itemSize: number) => any;
   Vector3: new (x?: number, y?: number, z?: number) => any;
   Quaternion: new (x?: number, y?: number, z?: number, w?: number) => any;
+  Matrix4: new () => any;
   Color: new (r?: any, g?: number, b?: number) => any;
   PointLight: new (color?: number, intensity?: number, distance?: number, decay?: number) => any;
-  PlaneGeometry: new (w?: number, h?: number) => any;
+  HemisphereLight: new (skyColor?: number, groundColor?: number, intensity?: number) => any;
+  DirectionalLight: new (color?: number, intensity?: number) => any;
+  PlaneGeometry: new (w?: number, h?: number, ws?: number, hs?: number) => any;
   SphereGeometry: new (r?: number, ws?: number, hs?: number) => any;
   BoxGeometry: new (w?: number, h?: number, d?: number) => any;
+  CylinderGeometry: new (rt?: number, rb?: number, h?: number, rs?: number) => any;
+  ConeGeometry: new (r?: number, h?: number, rs?: number) => any;
   CanvasTexture: new (canvas: HTMLCanvasElement) => any;
   SRGBColorSpace: any;
   PointsMaterial: new (params: Record<string, any>) => any;
@@ -275,6 +281,28 @@ export interface ParlourThreeApi {
     damp: (x: number, y: number, lambda: number, dt: number) => number;
     clamp: (x: number, min: number, max: number) => number;
   };
+}
+
+export interface InstancedGlbPart {
+  instancedMesh: any;
+  localMatrix: any;
+}
+
+export interface InstancedGlbPool {
+  group: any;
+  parts: InstancedGlbPart[];
+  setInstanceTransform: (
+    index: number,
+    x: number,
+    y: number,
+    z: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    scale: number,
+  ) => void;
+  hideInstance: (index: number) => void;
+  commit: () => void;
 }
 
 export interface BuiltGlbScene {
@@ -389,4 +417,70 @@ export async function loadGlbModel(
   const buf = await res.arrayBuffer();
   const parsed = parseGlb(buf);
   return buildThreeFromGlb(parsed, THREE, options);
+}
+
+/**
+ * Converts a static multi-part BuiltGlbScene (like pink_bow.glb) into an InstancedMesh pool
+ * so 52+ 3D pink bows render in only a handful of GPU draw calls instead of hundreds.
+ */
+export function createInstancedGlbPool(
+  sourceRoot: any,
+  THREE: ParlourThreeApi,
+  capacity: number,
+): InstancedGlbPool {
+  sourceRoot.updateMatrixWorld(true);
+  const group = new THREE.Group();
+  const parts: InstancedGlbPart[] = [];
+
+  sourceRoot.traverse((obj: any) => {
+    if (!obj.isMesh || !obj.geometry || !obj.material) return;
+    const inst = new THREE.InstancedMesh(obj.geometry, obj.material, capacity);
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = false;
+    group.add(inst);
+    parts.push({
+      instancedMesh: inst,
+      localMatrix: obj.matrixWorld.clone(),
+    });
+  });
+
+  const dummy = new THREE.Group();
+  const composed = new THREE.Matrix4();
+  const zeroMat = new THREE.Matrix4();
+  zeroMat.makeScale(0, 0, 0);
+
+  for (let i = 0; i < capacity; i++) {
+    for (const part of parts) {
+      part.instancedMesh.setMatrixAt(i, zeroMat);
+    }
+  }
+  for (const part of parts) {
+    part.instancedMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  return {
+    group,
+    parts,
+    setInstanceTransform(index, x, y, z, rx, ry, rz, scale) {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(rx, ry, rz);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      for (const part of parts) {
+        composed.multiplyMatrices(dummy.matrix, part.localMatrix);
+        part.instancedMesh.setMatrixAt(index, composed);
+      }
+    },
+    hideInstance(index) {
+      for (const part of parts) {
+        part.instancedMesh.setMatrixAt(index, zeroMat);
+      }
+    },
+    commit() {
+      for (const part of parts) {
+        part.instancedMesh.instanceMatrix.needsUpdate = true;
+      }
+    },
+  };
 }

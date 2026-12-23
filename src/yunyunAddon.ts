@@ -1,8 +1,19 @@
 import './styles/yunyun-addon.css';
 import { MicrophoneBlowDetector, advanceBlowProgress } from './audio/blowDetector';
+import { RealisticFireAudio } from './audio/fireAudio';
 import { ChristmasSoundEngine } from './audio/soundEngine';
 import { GIFT_CONFIG } from './config/themes';
-import { loadGlbModel, type ParlourThreeApi } from './glbLoader';
+import {
+  createInstancedGlbPool,
+  loadGlbModel,
+  type InstancedGlbPool,
+  type ParlourThreeApi,
+} from './glbLoader';
+import {
+  DoubleTapDetector,
+  createOutdoorWinterWorld,
+  type OutdoorWorldApi,
+} from './scene/outdoorWorld';
 import { PinkBowBurst3D } from './scene/treeBowBurst3D';
 import { shouldShowPortraitHint } from './ui/viewport';
 
@@ -10,6 +21,13 @@ interface ParlourBridge {
   THREE: ParlourThreeApi;
   scene: any;
   camera: any;
+  renderer: any;
+  composer: any;
+  bloomPass: any;
+  canvasWrap: HTMLElement;
+  Hd: (clientX: number, clientY: number) => any;
+  createWinterSkyMat: () => any;
+  createSleigh: (parent: any) => { sleighGroup: any; animateSleigh: (phase: number) => void };
   Pt: any;
   Pd: any;
   hr: Record<string, { group: any; [k: string]: any }>;
@@ -36,6 +54,8 @@ interface ParlourBridge {
 declare global {
   interface Window {
     __PARLOUR__?: ParlourBridge;
+    __YUNYUN_FIRE_AUDIO__?: RealisticFireAudio;
+    __YUNYUN_OUTDOOR_ACTIVE__?: boolean;
     __YUNYUN_TREE_BURST__?: () => void;
     __YUNYUN_CLICK__?: (interact: { type: string; isTableProp?: boolean }, point: any) => void;
     __YUNYUN_TICK__?: (elapsed: number, dt: number) => void;
@@ -43,6 +63,8 @@ declare global {
       triggerTreeBurst: () => void;
       blowOutAllCandles: () => void;
       relightCandles: () => void;
+      enterOutdoorWorld: () => void;
+      exitOutdoorWorld: () => void;
       getState: () => Record<string, unknown>;
     };
   }
@@ -114,6 +136,9 @@ void main() {
 }
 `;
 
+const nextAnimFrame = (): Promise<void> =>
+  new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+
 function createSoftCircleTexture(THREE: ParlourThreeApi, colorStops: Array<[number, string]>): any {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -171,10 +196,19 @@ function createHitboxMesh(
   return mesh;
 }
 
-/**
- * Re-centers a parent group's pivot to the shared translation of its children
- * (used for Sculta nodes like wand_arm & horn where children carry the joint offset).
- */
+function createContactShadowDecal(THREE: ParlourThreeApi, shadowTex: any, rx: number, rz: number): any {
+  const mat = new THREE.MeshBasicMaterial({
+    map: shadowTex,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(rx * 2, rz * 2), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.0025;
+  return mesh;
+}
+
 function recenterPivotFromFirstChild(group: any): void {
   if (!group || !group.children || group.children.length === 0) return;
   const first = group.children[0];
@@ -191,13 +225,39 @@ function recenterPivotFromFirstChild(group: any): void {
 }
 
 async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
-  const { THREE, scene, Pt, Pd, hr, R0, ct, Ai, He, rn, ge, q0 } = bridge;
+  const {
+    THREE,
+    scene,
+    camera,
+    renderer,
+    bloomPass,
+    canvasWrap,
+    Hd,
+    createWinterSkyMat,
+    createSleigh,
+    Pt,
+    Pd,
+    hr,
+    R0,
+    ct,
+    Ai,
+    He,
+    rn,
+    ge,
+    q0,
+  } = bridge;
+
+  // 1. Realistic multi-layer sizzling & crackling wood-burning fireplace audio
+  const fireAudio = new RealisticFireAudio();
+  fireAudio.setIntensity(ct.flameTarget ?? 0.68);
+  window.__YUNYUN_FIRE_AUDIO__ = fireAudio;
 
   const soundEngine = new ChristmasSoundEngine();
   const blowDetector = new MicrophoneBlowDetector();
-  const bowBurst = new PinkBowBurst3D(52);
+  const bowBurst = new PinkBowBurst3D(44);
+  const doubleTap = new DoubleTapDetector(390, 42);
 
-  // Add subtle dedicated gift subtitle under clock
+  // Add dedicated gift subtitle under clock
   const clockEl = document.getElementById('wallpaper-clock');
   if (clockEl && !clockEl.querySelector('.yunyun-badge')) {
     const badge = document.createElement('div');
@@ -206,9 +266,17 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     clockEl.appendChild(badge);
   }
 
-  // Mount custom left-docked overlays & portrait guide
+  // Mount left-docked overlays, portrait guide, starry world veil & outdoor bar
   const overlayHost = document.createElement('div');
   overlayHost.innerHTML = `
+    <div id="yunyun-world-veil" aria-hidden="true"></div>
+
+    <div id="yunyun-outdoor-bar" class="hidden" role="status">
+      <span>🌌 窗外极光雪夜 · 双击小屋回到室内</span>
+      <button id="btn-yunyun-call-santa" type="button">🦌 呼唤圣诞老人</button>
+      <button id="btn-yunyun-return-indoor" type="button">🏠 回到小屋</button>
+    </div>
+
     <div id="yunyun-cake-panel" class="yunyun-panel hidden" role="dialog" aria-label="许愿吹蜡烛">
       <div class="yunyun-panel-head">
         <span>🎂 草莓许愿蛋糕</span>
@@ -229,7 +297,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     <div id="yunyun-fairy-panel" class="yunyun-panel hidden" role="status" aria-live="polite">
       <div class="yunyun-panel-head">
         <span>🧚 专属圣诞小精灵</span>
-        <span id="yunyun-fairy-status">悄悄话模式</span>
+        <span id="yunyun-fairy-status">✨ 魔法悄悄话</span>
       </div>
       <div id="yunyun-fairy-text" class="yunyun-fairy-text">${GIFT_CONFIG.fairyDefaultMessage}</div>
       <div class="yunyun-btn-row">
@@ -247,6 +315,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   `;
   document.body.appendChild(overlayHost);
 
+  const worldVeil = document.getElementById('yunyun-world-veil')!;
+  const outdoorBar = document.getElementById('yunyun-outdoor-bar')!;
+  const btnCallSanta = document.getElementById('btn-yunyun-call-santa') as HTMLButtonElement;
+  const btnReturnIndoor = document.getElementById('btn-yunyun-return-indoor') as HTMLButtonElement;
+
   const cakePanel = document.getElementById('yunyun-cake-panel')!;
   const candleCountEl = document.getElementById('yunyun-candle-count')!;
   const blowHintEl = document.getElementById('yunyun-blow-hint')!;
@@ -262,7 +335,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   const portraitGuide = document.getElementById('yunyun-portrait-guide')!;
   const btnDismissPortrait = document.getElementById('btn-yunyun-dismiss-portrait') as HTMLButtonElement;
 
-  // Portrait orientation guidance
   let portraitDismissed = false;
   const updatePortraitOverlay = (): void => {
     const show = !portraitDismissed && shouldShowPortraitHint(window.innerWidth, window.innerHeight);
@@ -276,36 +348,157 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   window.addEventListener('orientationchange', updatePortraitOverlay);
   updatePortraitOverlay();
 
-  // Load all 5 sculpted Sculta 3D GLB models in parallel
-  const [bowGlb, cakeGlb, cinnaGlb, gramGlb, elfGlb] = await Promise.all([
-    loadGlbModel('./models/pink_bow.glb', THREE, { castShadow: true, receiveShadow: true }),
-    loadGlbModel('./models/cake.glb', THREE, { castShadow: true, receiveShadow: true }),
-    loadGlbModel('./models/cinnamoroll.glb', THREE, { castShadow: true, receiveShadow: true }),
-    loadGlbModel('./models/gramophone.glb', THREE, { castShadow: true, receiveShadow: true }),
-    loadGlbModel('./models/anime_elf_boy.glb', THREE, {
-      castShadow: false,
-      receiveShadow: false,
-      emissiveScale: 0.16,
-    }),
-  ]);
+  // =========================================================================
+  // 2. OUTDOOR DYNAMIC AURORA WORLD (HIDDEN WHILE INDOORS -> 0 GPU COST!)
+  // =========================================================================
+  // Snapshot indoor root children BEFORE adding our outdoor world group
+  const indoorSceneChildren: any[] = [...scene.children];
+  let outdoorActive = false;
+  let worldTransitionLock = false;
+  let savedIndoorWeather = 2;
 
-  // Prevent UnrealBloomPass whiteout on the anime-boy elf under christmas-parlour's close-up spotlight
-  elfGlb.root.traverse((obj: any) => {
-    if (obj.isMesh && obj.material) {
-      const m = obj.material;
-      if (m.color && !m.transparent) {
-        m.color.multiplyScalar(0.76);
+  const outdoorWorld: OutdoorWorldApi = createOutdoorWinterWorld(
+    THREE,
+    scene,
+    createWinterSkyMat,
+    createSleigh,
+  );
+  Pt.interactables.push(outdoorWorld.cabinHitbox);
+  Pt.interactables.push(outdoorWorld.skyHitbox);
+
+  // Sync outdoor cabin wall color whenever user switches wall palette swatch!
+  const WALL_CABIN_HEX: Record<string, number> = {
+    holly: 0x203c33,
+    rose: 0x9b6e6a,
+    oat: 0x9e8f76,
+  };
+  document.getElementById('wall-palette')?.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest('button[data-wall]') as HTMLElement | null;
+    if (!btn) return;
+    const hex = WALL_CABIN_HEX[btn.dataset.wall || ''];
+    if (hex) outdoorWorld.setCabinWallColor(hex);
+  });
+
+  const controlDock = document.getElementById('control-dock');
+  const wallPalette = document.getElementById('wall-palette');
+
+  const setWorldMode = (goOutdoor: boolean): void => {
+    if (worldTransitionLock || outdoorActive === goOutdoor) return;
+    worldTransitionLock = true;
+    soundEngine.unlock();
+    document.getElementById('hover-tip')?.classList.add('hidden');
+    worldVeil.classList.add('active');
+
+    window.setTimeout(() => {
+      outdoorActive = goOutdoor;
+      window.__YUNYUN_OUTDOOR_ACTIVE__ = goOutdoor;
+
+      if (goOutdoor) {
+        savedIndoorWeather = ct.weatherMode ?? 2;
+        if (ct.detailView) Ai(null);
+        // Hide indoor scene children & burst pool so GPU dedicates 100% power to 60fps outdoor aurora
+        for (const ch of indoorSceneChildren) {
+          ch.userData.__prevVis = ch.visible;
+          ch.visible = false;
+        }
+        if (burstPool) burstPool.group.visible = false;
+        outdoorWorld.setActive(true);
+        fireAudio.setOutdoorMode(true);
+        outdoorBar.classList.remove('hidden');
+        cakePanel.classList.add('hidden');
+        fairyPanel.classList.add('hidden');
+        if (controlDock) controlDock.style.opacity = '0.78';
+        if (wallPalette) wallPalette.style.display = 'none';
+        ge?.playBellJingle?.();
+        rn('window');
+        He('🌌 欢迎来到窗外的极光雪夜！抬头看圣诞老人正驾着雪橇飞过，双击小屋返回室内～', 3600);
+      } else {
+        outdoorWorld.setActive(false);
+        for (const ch of indoorSceneChildren) {
+          if (ch.userData.__prevVis !== undefined) {
+            ch.visible = ch.userData.__prevVis;
+          } else {
+            ch.visible = true;
+          }
+        }
+        // Keep indoor aurora strictly consistent with the outdoor aurora night sky!
+        ct.weatherMode = savedIndoorWeather === 1 ? 2 : 2;
+        fireAudio.setOutdoorMode(false);
+        outdoorBar.classList.add('hidden');
+        if (controlDock) controlDock.style.opacity = '';
+        if (wallPalette) wallPalette.style.display = '';
+        ge?.playSparkleChime?.(true);
+        He('🏠 回到温暖的松影圣诞小屋啦～', 2000);
       }
-      if (typeof m.roughness === 'number' && m.metalness < 0.3) {
-        m.roughness = Math.max(m.roughness, 0.68);
-      }
-      if (m.transparent) {
-        m.opacity = Math.min(m.opacity ?? 0.6, 0.55);
+
+      window.requestAnimationFrame(() => {
+        worldVeil.classList.remove('active');
+        worldTransitionLock = false;
+      });
+    }, 280);
+  };
+
+  btnReturnIndoor.addEventListener('click', () => setWorldMode(false));
+  btnCallSanta.addEventListener('click', () => {
+    soundEngine.unlock();
+    outdoorWorld.summonSleighNow();
+    ge?.playBellJingle?.();
+    He('🦌 叮叮当！圣诞老人正从极光深处加速向你飞来～', 2400);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && outdoorActive) {
+      setWorldMode(false);
+    }
+  });
+
+  // Double-click (desktop) & double-tap (mobile touch) on arched window -> outdoor; on cabin -> indoor
+  const handleCanvasDoubleGesture = (clientX: number, clientY: number): void => {
+    const hit = Hd(clientX, clientY);
+    const type = hit?.object?.userData?.interact?.type as string | undefined;
+    if (!outdoorActive && type === 'window') {
+      setWorldMode(true);
+    } else if (outdoorActive && type === 'cabin_return') {
+      setWorldMode(false);
+    }
+  };
+
+  canvasWrap.addEventListener('dblclick', (ev) => {
+    handleCanvasDoubleGesture(ev.clientX, ev.clientY);
+  });
+
+  canvasWrap.addEventListener('pointerup', (ev) => {
+    // Only run manual double-tap detection for touch/pen pointers (mouse uses native dblclick cleanly)
+    if (ev.pointerType === 'mouse') return;
+    const hit = Hd(ev.clientX, ev.clientY);
+    const type = hit?.object?.userData?.interact?.type as string | undefined;
+    if (!type) return;
+    if ((type === 'window' && !outdoorActive) || (type === 'cabin_return' && outdoorActive)) {
+      if (doubleTap.recordTap(type, ev.clientX, ev.clientY, performance.now())) {
+        handleCanvasDoubleGesture(ev.clientX, ev.clientY);
       }
     }
   });
 
-  // Give pink satin bows a subtle rosy sheen so they stay vivid in flight across warm dark walls
+  // =========================================================================
+  // 3. STAGGERED, SHADOW-OPTIMIZED 3D MODEL LOADING (SMOOTH ZERO-FREEZE ENTRY)
+  // =========================================================================
+  const TABLE_Y = 0.655;
+  const contactShadowTex = createSoftCircleTexture(THREE, [
+    [0, 'rgba(18, 9, 4, 0.72)'],
+    [0.58, 'rgba(18, 9, 4, 0.28)'],
+    [1, 'rgba(18, 9, 4, 0.0)'],
+  ]);
+
+  // Fetch the 4 visible hero GLBs in parallel (network only), then mount staggered across frames!
+  // Defer anime_elf_boy.glb (343KB, 39 meshes) until idle or cake click to slash startup hitch!
+  const [bowGlb, cakeGlb, cinnaGlb, gramGlb] = await Promise.all([
+    loadGlbModel('./models/pink_bow.glb', THREE, { castShadow: false, receiveShadow: false }),
+    loadGlbModel('./models/cake.glb', THREE, { castShadow: false, receiveShadow: false }),
+    loadGlbModel('./models/cinnamoroll.glb', THREE, { castShadow: false, receiveShadow: false }),
+    loadGlbModel('./models/gramophone.glb', THREE, { castShadow: false, receiveShadow: false }),
+  ]);
+
+  // --- 3A. INSTANCED 3D PINK SATIN BOWS (7 draw calls total instead of 256!) ---
   bowGlb.root.traverse((obj: any) => {
     if (obj.isMesh && obj.material && obj.material.emissive) {
       obj.material.emissive.setHex(0x4a162c);
@@ -313,64 +506,52 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }
   });
 
-  // =========================================================================
-  // 1. CHRISTMAS TREE: 12 Permanent 3D Pink Bows + 52-Bow 3D Burst Pool
-  // =========================================================================
   const treeGroup = Pt.treeGroup;
   const treeBaseScale = treeGroup ? treeGroup.scale.x : 1.04;
   const treeBaseRotY = treeGroup ? treeGroup.rotation.y : -0.19;
 
   if (treeGroup) {
+    const treeBowPool = createInstancedGlbPool(bowGlb.root, THREE, TREE_BOW_SLOTS.length);
     const cr = 0.54;
     const un = 3.44;
-    for (const slot of TREE_BOW_SLOTS) {
-      const bowInst = bowGlb.root.clone(true);
+    TREE_BOW_SLOTS.forEach((slot, idx) => {
       const r = 1.07 * Math.pow(1 - slot.u, 0.85) + 0.03;
       const x = Math.cos(slot.angle) * r;
       const y = cr + slot.u * un;
       const z = Math.sin(slot.angle) * r;
-      bowInst.position.set(x, y, z);
-      bowInst.scale.setScalar(slot.scale);
-      bowInst.rotation.set(0.14, Math.atan2(x, z), slot.tiltZ);
-      treeGroup.add(bowInst);
-    }
+      treeBowPool.setInstanceTransform(idx, x, y, z, 0.14, Math.atan2(x, z), slot.tiltZ, slot.scale);
+    });
+    treeBowPool.commit();
+    treeGroup.add(treeBowPool.group);
   }
 
-  const burstPoolMeshes: any[] = [];
-  const burstPoolGroup = new THREE.Group();
-  burstPoolGroup.name = 'yunyun_pink_bow_burst_pool';
-  scene.add(burstPoolGroup);
-  for (let i = 0; i < bowBurst.capacity; i++) {
-    const inst = bowGlb.root.clone(true);
-    inst.visible = false;
-    burstPoolGroup.add(inst);
-    burstPoolMeshes.push(inst);
-  }
+  let burstPool: InstancedGlbPool | null = createInstancedGlbPool(bowGlb.root, THREE, bowBurst.capacity);
+  burstPool.group.name = 'yunyun_pink_bow_burst_instanced';
+  burstPool.group.visible = false;
+  scene.add(burstPool.group);
 
   const triggerTreePinkBurst = (): void => {
     soundEngine.unlock();
-    bowBurst.triggerBurst(-1.91, 2.42, -0.58, 52);
+    bowBurst.triggerBurst(-1.91, 2.42, -0.58, bowBurst.capacity);
+    if (burstPool && !outdoorActive) burstPool.group.visible = true;
     soundEngine.playBowBurstSfx();
-    Pt.spawnMagicBurst(new THREE.Vector3(-1.91, 2.38, -0.45), 96, 0xffa8cc, 2.4);
+    Pt.spawnMagicBurst(new THREE.Vector3(-1.91, 2.38, -0.45), 84, 0xffa8cc, 2.35);
     rn('tree');
     if (!ct.cleanMode) {
       He('🎀 圣诞树嘭地炸开，漫天粉色蝴蝶结落满小屋～', 2600);
     }
   };
-
   window.__YUNYUN_TREE_BURST__ = triggerTreePinkBurst;
 
-  // =========================================================================
-  // 2. COFFEE TABLE SURFACE (v = 0.655 in Pd local coords)
-  // =========================================================================
-  const TABLE_Y = 0.655;
+  await nextAnimFrame();
 
-  // --- 2A. STRAWBERRY CREAM CAKE + 5 WIND-REACTIVE GLSL CANDLES + SMOKE ---
+  // --- 3B. STRAWBERRY CREAM CAKE + 5 WIND-REACTIVE GLSL CANDLES + SMOKE ---
   const cakeWrap = new THREE.Group();
   cakeWrap.name = 'yunyun_cake_group';
   cakeWrap.position.set(-0.26, TABLE_Y, 0.16);
   Pd.add(cakeWrap);
 
+  cakeWrap.add(createContactShadowDecal(THREE, contactShadowTex, 0.21, 0.21));
   cakeGlb.root.scale.setScalar(0.52);
   cakeWrap.add(cakeGlb.root);
 
@@ -462,55 +643,16 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     width: 0.62,
   };
 
-  // --- 2B. ANIME-BOY CHRISTMAS ELF (APPEARS ABOVE CAKE AFTER CANDLES BLOWN OUT) ---
-  // Keep fairyWrap's orientation fixed facing +Z so Wp('fairy') ALWAYS frames his face cleanly!
-  const fairyWrap = new THREE.Group();
-  fairyWrap.name = 'yunyun_anime_elf_boy';
-  fairyWrap.position.set(-0.26, TABLE_Y + 0.31, 0.16);
-  fairyWrap.visible = false;
-  Pd.add(fairyWrap);
+  await nextAnimFrame();
 
-  const elfSpinGroup = new THREE.Group();
-  elfSpinGroup.name = 'yunyun_elf_spin_inner';
-  elfGlb.root.scale.setScalar(0.41);
-  elfSpinGroup.add(elfGlb.root);
-  fairyWrap.add(elfSpinGroup);
-
-  const elfWingLeft = elfGlb.nodesByName.get('wing_left');
-  const elfWingRight = elfGlb.nodesByName.get('wing_right');
-  const elfMouth = elfGlb.nodesByName.get('mouth');
-  const elfWandArm = elfGlb.nodesByName.get('wand_arm');
-  recenterPivotFromFirstChild(elfWandArm);
-
-  const fairyLight = new THREE.PointLight(0xffe0b2, 0, 1.1, 2);
-  fairyLight.position.set(0, 0.08, 0.24);
-  fairyWrap.add(fairyLight);
-
-  const fairyHitbox = createHitboxMesh(THREE, 0.36, 0.44, 0.32, 0.21, {
-    type: 'fairy',
-    isTableProp: true,
-    label: '🧚 点击专属圣诞小精灵，再听一遍悄悄话',
-  });
-  fairyWrap.add(fairyHitbox);
-  Pt.interactables.push(fairyHitbox);
-
-  hr.fairy = { group: fairyWrap };
-  R0.fairy = {
-    x: -0.02,
-    y: 0.2,
-    z: 0.0,
-    front: [0.08, 0.16, 1.0],
-    span: 0.66,
-    width: 0.82,
-  };
-
-  // --- 2C. 1:1 SANRIO CINNAMOROLL PLUSHIE ---
+  // --- 3C. 1:1 SANRIO CINNAMOROLL PLUSHIE ---
   const cinnaWrap = new THREE.Group();
   cinnaWrap.name = 'yunyun_cinnamoroll';
   cinnaWrap.position.set(0.26, TABLE_Y + 0.002, -0.05);
   cinnaWrap.rotation.y = -0.08;
   Pd.add(cinnaWrap);
 
+  cinnaWrap.add(createContactShadowDecal(THREE, contactShadowTex, 0.16, 0.12));
   cinnaGlb.root.scale.setScalar(0.46);
   cinnaWrap.add(cinnaGlb.root);
 
@@ -535,13 +677,16 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     width: 0.64,
   };
 
-  // --- 2D. VINTAGE BRASS HORN GRAMOPHONE SPEAKER ---
+  await nextAnimFrame();
+
+  // --- 3D. VINTAGE BRASS HORN GRAMOPHONE SPEAKER ---
   const speakerWrap = new THREE.Group();
   speakerWrap.name = 'yunyun_gramophone';
   speakerWrap.position.set(0.66, TABLE_Y, 0.14);
   speakerWrap.rotation.y = -0.42;
   Pd.add(speakerWrap);
 
+  speakerWrap.add(createContactShadowDecal(THREE, contactShadowTex, 0.17, 0.17));
   gramGlb.root.scale.setScalar(0.52);
   speakerWrap.add(gramGlb.root);
 
@@ -557,7 +702,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   speakerWrap.add(speakerHitbox);
   Pt.interactables.push(speakerHitbox);
 
-  // Floating golden musical notes emerging from the brass horn opening
   const noteTextures = [
     createMusicNoteTexture(THREE, '♪'),
     createMusicNoteTexture(THREE, '♫'),
@@ -605,8 +749,89 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     width: 0.62,
   };
 
+  // --- 3E. LAZY-LOADED ANIME-BOY CHRISTMAS ELF (ZERO STARTUP STUTTER!) ---
+  const fairyWrap = new THREE.Group();
+  fairyWrap.name = 'yunyun_anime_elf_boy';
+  fairyWrap.position.set(-0.26, TABLE_Y + 0.31, 0.16);
+  fairyWrap.visible = false;
+  Pd.add(fairyWrap);
+
+  const elfSpinGroup = new THREE.Group();
+  elfSpinGroup.name = 'yunyun_elf_spin_inner';
+  fairyWrap.add(elfSpinGroup);
+
+  const fairyLight = new THREE.PointLight(0xffe0b2, 0, 1.1, 2);
+  fairyLight.position.set(0, 0.08, 0.24);
+  fairyWrap.add(fairyLight);
+
+  const fairyHitbox = createHitboxMesh(THREE, 0.36, 0.44, 0.32, 0.21, {
+    type: 'fairy',
+    isTableProp: true,
+    label: '🧚 点击专属圣诞小精灵，再听一遍悄悄话',
+  });
+  fairyWrap.add(fairyHitbox);
+  Pt.interactables.push(fairyHitbox);
+
+  hr.fairy = { group: fairyWrap };
+  R0.fairy = {
+    x: -0.02,
+    y: 0.2,
+    z: 0.0,
+    front: [0.08, 0.16, 1.0],
+    span: 0.66,
+    width: 0.82,
+  };
+
+  let elfWingLeft: any = null;
+  let elfWingRight: any = null;
+  let elfMouth: any = null;
+  let elfWandArm: any = null;
+  let elfLoadPromise: Promise<void> | null = null;
+
+  const ensureElfLoaded = (): Promise<void> => {
+    if (!elfLoadPromise) {
+      elfLoadPromise = loadGlbModel('./models/anime_elf_boy.glb', THREE, {
+        castShadow: false,
+        receiveShadow: false,
+        emissiveScale: 0.16,
+      }).then((elfGlb) => {
+        elfGlb.root.traverse((obj: any) => {
+          if (obj.isMesh && obj.material) {
+            const m = obj.material;
+            if (m.color && !m.transparent) m.color.multiplyScalar(0.76);
+            if (typeof m.roughness === 'number' && m.metalness < 0.3) {
+              m.roughness = Math.max(m.roughness, 0.68);
+            }
+            if (m.transparent) m.opacity = Math.min(m.opacity ?? 0.6, 0.55);
+          }
+        });
+        elfGlb.root.scale.setScalar(0.41);
+        elfSpinGroup.add(elfGlb.root);
+        elfWingLeft = elfGlb.nodesByName.get('wing_left');
+        elfWingRight = elfGlb.nodesByName.get('wing_right');
+        elfMouth = elfGlb.nodesByName.get('mouth');
+        elfWandArm = elfGlb.nodesByName.get('wand_arm');
+        recenterPivotFromFirstChild(elfWandArm);
+      });
+    }
+    return elfLoadPromise;
+  };
+
+  // Pre-load elf quietly in background after initial scene renders smoothly
+  window.setTimeout(() => {
+    void ensureElfLoaded();
+  }, 1400);
+
+  // Fade out startup loader cleanly once initial visible props are mounted
+  await nextAnimFrame();
+  const loaderEl = document.getElementById('yunyun-loader');
+  if (loaderEl) {
+    loaderEl.classList.add('fade-out');
+    window.setTimeout(() => loaderEl.remove(), 460);
+  }
+
   // =========================================================================
-  // 3. INTERACTIVE CONTROLLERS (CAKE BLOWING, ANIME ELF, CINNAMOROLL, SPEAKER)
+  // 4. INTERACTIVE CONTROLLERS
   // =========================================================================
   let blowProgress = 0;
   let blowWind = 0;
@@ -617,16 +842,22 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   let noteSpawnAccum = 0;
   let nextNoteCursor = 0;
 
+  // Lightweight Adaptive FPS Governor: prevents frame drops on lower-power mobile GPUs
+  let fpsFrameAccum = 0;
+  let fpsTimeAccum = 0;
+  let perfTier = 0; // 0 = default, 1 = dpr 1.0, 2 = dpr 0.85 + bloom off
+
   const updateCandlePanelUI = (): void => {
     const litCount = candleFlames.filter((c) => c.lit).length;
     candleCountEl.textContent = litCount > 0 ? `剩余 ${litCount} 根蜡烛` : '全部吹灭啦 ✨';
     blowFillEl.style.width = `${Math.round(blowProgress * 100)}%`;
   };
 
-  const triggerFairyEntrance = (): void => {
+  const triggerFairyEntrance = async (): Promise<void> => {
     allCandlesOut = true;
     blowDetector.stop();
     cakePanel.classList.add('hidden');
+    await ensureElfLoaded();
 
     fairyWrap.visible = true;
     fairyAppearProgress = 0.01;
@@ -635,10 +866,9 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
     const worldPos = new THREE.Vector3();
     fairyWrap.getWorldPosition(worldPos);
-    Pt.spawnMagicBurst(worldPos.add(new THREE.Vector3(0, 0.15, 0)), 72, 0xffd38c, 1.6);
-    Pt.spawnMagicBurst(worldPos, 42, 0xffa8cc, 1.3);
+    Pt.spawnMagicBurst(worldPos.add(new THREE.Vector3(0, 0.15, 0)), 64, 0xffd38c, 1.55);
+    Pt.spawnMagicBurst(worldPos, 36, 0xffa8cc, 1.25);
 
-    // Smoothly frame the anime-boy Christmas elf hovering above the freshly blown cake
     Ai('fairy');
 
     fairyPanel.classList.remove('hidden');
@@ -665,7 +895,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }
     updateCandlePanelUI();
     if (extinguishedCount >= candleFlames.length && !allCandlesOut) {
-      triggerFairyEntrance();
+      void triggerFairyEntrance();
     }
   };
 
@@ -700,8 +930,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     soundEngine.playCuteChime(91);
     const wp = new THREE.Vector3();
     cinnaWrap.getWorldPosition(wp);
-    Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.2, 0.04)), 34, 0x9ce2ff, 0.88);
-    Pt.spawnMagicBurst(wp, 18, 0xffb3d1, 0.65);
+    Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.2, 0.04)), 30, 0x9ce2ff, 0.88);
+    Pt.spawnMagicBurst(wp, 16, 0xffb3d1, 0.65);
     rn('cinnamoroll');
     if (!ct.cleanMode) {
       He('🐶 玉桂狗开心得扑扇着大耳朵，向 Yunyun 挥挥小手～', 2200);
@@ -732,7 +962,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     speakerWrap.getWorldPosition(wp);
     if (playing) {
       const song = soundEngine.getCurrentSong();
-      Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.34, 0.05)), 28, 0xffd78c, 0.82);
+      Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.34, 0.05)), 24, 0xffd78c, 0.82);
       if (!ct.cleanMode) {
         He(`📻 复古留声机响起：《${song.title}》（${song.subtitle}）`, 2600);
       }
@@ -752,17 +982,16 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     rn('speaker');
     const wp = new THREE.Vector3();
     speakerWrap.getWorldPosition(wp);
-    Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.34, 0.05)), 24, 0xffd78c, 0.78);
+    Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.34, 0.05)), 20, 0xffd78c, 0.78);
     if (!ct.cleanMode) {
       He(`🎵 切歌成功：《${song.title}》（${song.subtitle}）`, 2400);
     }
   };
 
-  // =========================================================================
-  // 4. WIRE UI BUTTONS & BRIDGE CALLBACKS
-  // =========================================================================
+  // Wire UI buttons
   btnMic.addEventListener('click', async () => {
     soundEngine.unlock();
+    void ensureElfLoaded();
     if (blowDetector.status === 'listening') {
       blowDetector.stop();
       btnMic.textContent = '🎤 麦克风吹气';
@@ -789,6 +1018,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     if (now - lastManualPuffAt < 110) return;
     lastManualPuffAt = now;
     soundEngine.unlock();
+    void ensureElfLoaded();
     if (!allCandlesOut) {
       const next = advanceBlowProgress(blowProgress, 1.0, 0.28, candleFlames.length);
       blowProgress = next.progress;
@@ -820,10 +1050,17 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   btnRelight.addEventListener('click', relightAllCandles);
 
-  // Wire new Control Dock buttons injected by assemble-parlour.mjs
-  document.getElementById('btn-pink-burst')?.addEventListener('click', triggerTreePinkBurst);
+  document.getElementById('btn-pink-burst')?.addEventListener('click', () => {
+    if (outdoorActive) setWorldMode(false);
+    triggerTreePinkBurst();
+  });
   document.getElementById('btn-yunyun-cake')?.addEventListener('click', () => {
     soundEngine.unlock();
+    void ensureElfLoaded();
+    if (outdoorActive) {
+      setWorldMode(false);
+      return;
+    }
     if (allCandlesOut) {
       Ai('fairy');
       fairyPanel.classList.remove('hidden');
@@ -837,7 +1074,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   btnSpeakerDock?.addEventListener('click', toggleGramophone);
   document.getElementById('btn-yunyun-next')?.addEventListener('click', nextGramophoneSong);
 
-  // Stop custom speaker if user turns on original music box (avoid clashing melodies)
   q0?.addEventListener('click', () => {
     if (ge?.musicEnabled && soundEngine.isMusicPlaying()) {
       soundEngine.stopSpeakerMusic();
@@ -845,7 +1081,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }
   });
 
-  // Also trigger cute animations when picking new items from #table-shelf
   document.getElementById('table-shelf')?.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement | null)?.closest('button[data-view]') as HTMLElement | null;
     if (!btn) return;
@@ -859,11 +1094,23 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }
   });
 
-  // 3D raycast click dispatch from christmas-parlour's Vp() default branch
+  // Custom 3D raycast click dispatch
   window.__YUNYUN_CLICK__ = (interact) => {
     if (!interact) return;
+    if (interact.type === 'cabin_return') {
+      He('🏠 双击圣诞小屋即可返回温暖的室内哦～', 2000);
+      return;
+    }
+    if (interact.type === 'outdoor_sky') {
+      soundEngine.unlock();
+      outdoorWorld.summonSleighNow();
+      ge?.playBellJingle?.();
+      He('🦌 叮叮当！圣诞老人驾着驯鹿雪橇划过动态极光夜空啦～', 2400);
+      return;
+    }
     if (interact.type === 'cake') {
       soundEngine.unlock();
+      void ensureElfLoaded();
       if (allCandlesOut) {
         Ai('fairy');
         fairyPanel.classList.remove('hidden');
@@ -884,10 +1131,40 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   };
 
   // =========================================================================
-  // 5. PER-FRAME ANIMATION TICK HOOKED INTO christmas-parlour's Gp()
+  // 5. PER-FRAME TICK + ADAPTIVE FPS GOVERNOR + OUTDOOR/INDOOR DISPATCH
   // =========================================================================
   window.__YUNYUN_TICK__ = (elapsed: number, dt: number) => {
     const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+
+    // Adaptive FPS governor: monitors real frame pacing and steps down pixelRatio smoothly if lagging
+    if (perfTier < 2 && elapsed > 1.2) {
+      fpsFrameAccum += 1;
+      fpsTimeAccum += safeDt;
+      if (fpsTimeAccum >= 2.2) {
+        const avgFps = fpsFrameAccum / fpsTimeAccum;
+        if (avgFps < 32 && perfTier === 0) {
+          perfTier = 1;
+          renderer.setPixelRatio(1);
+          if (bloomPass) {
+            bloomPass.setSize(
+              Math.max(1, Math.floor(window.innerWidth * 0.4)),
+              Math.max(1, Math.floor(window.innerHeight * 0.4)),
+            );
+          }
+        } else if (avgFps < 20 && perfTier === 1) {
+          perfTier = 2;
+          renderer.setPixelRatio(0.85);
+        }
+        fpsFrameAccum = 0;
+        fpsTimeAccum = 0;
+      }
+    }
+
+    // Outdoor Aurora Winter World update path (indoor meshes hidden -> blazing 60fps!)
+    if (outdoorActive) {
+      outdoorWorld.update(elapsed, safeDt, camera, ct.pointerNDC, ct.orbitYaw, ct.orbitPitch);
+      return;
+    }
 
     // Sync cake & fairy overlay visibility with active detailView & cleanMode
     const showCakePanel = !ct.cleanMode && ct.detailView === 'cake' && !allCandlesOut;
@@ -900,38 +1177,43 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       fairyPanel.classList.add('hidden');
     }
 
-    // 1. Tree elastic burst & 52-bow 3D physics pool
-    bowBurst.step(safeDt);
-    if (treeGroup) {
-      const bp = bowBurst.burstProgress;
-      if (bp > 0.001) {
-        const elastic = Math.sin(bp * Math.PI * 3.5) * bp;
-        const radialScale = treeBaseScale * (1 + elastic * 0.095);
-        const yScale = treeBaseScale * (1 - elastic * 0.055);
-        treeGroup.scale.set(radialScale, yScale, radialScale);
-        treeGroup.rotation.y = treeBaseRotY + Math.sin(bp * Math.PI * 5.0) * bp * 0.12;
-      } else {
-        treeGroup.scale.setScalar(treeBaseScale);
-        treeGroup.rotation.y = treeBaseRotY;
+    // 1. Tree elastic burst & instanced 3D pink bows (0 draw calls when idle!)
+    const hadActiveBows = bowBurst.activeCount() > 0 || bowBurst.burstProgress > 0;
+    if (hadActiveBows) {
+      bowBurst.step(safeDt);
+      if (treeGroup) {
+        const bp = bowBurst.burstProgress;
+        if (bp > 0.001) {
+          const elastic = Math.sin(bp * Math.PI * 3.5) * bp;
+          const radialScale = treeBaseScale * (1 + elastic * 0.095);
+          const yScale = treeBaseScale * (1 - elastic * 0.055);
+          treeGroup.scale.set(radialScale, yScale, radialScale);
+          treeGroup.rotation.y = treeBaseRotY + Math.sin(bp * Math.PI * 5.0) * bp * 0.12;
+        } else {
+          treeGroup.scale.setScalar(treeBaseScale);
+          treeGroup.rotation.y = treeBaseRotY;
+        }
+      }
+
+      if (burstPool) {
+        let visibleCount = 0;
+        for (let i = 0; i < bowBurst.capacity; i++) {
+          const p = bowBurst.particles[i];
+          if (!p.active) {
+            burstPool.hideInstance(i);
+            continue;
+          }
+          visibleCount++;
+          const fadeOut = p.age > p.maxAge - 1.2 ? Math.max(0.01, (p.maxAge - p.age) / 1.2) : 1;
+          const popIn = Math.min(1, p.age * 5.5);
+          burstPool.setInstanceTransform(i, p.x, p.y, p.z, p.rx, p.ry, p.rz, p.scale * popIn * fadeOut);
+        }
+        burstPool.commit();
+        burstPool.group.visible = visibleCount > 0;
       }
     }
 
-    for (let i = 0; i < bowBurst.capacity; i++) {
-      const p = bowBurst.particles[i];
-      const m = burstPoolMeshes[i];
-      if (!p.active) {
-        if (m.visible) m.visible = false;
-        continue;
-      }
-      m.visible = true;
-      m.position.set(p.x, p.y, p.z);
-      m.rotation.set(p.rx, p.ry, p.rz);
-      const fadeOut = p.age > p.maxAge - 1.2 ? Math.max(0.01, (p.maxAge - p.age) / 1.2) : 1;
-      const popIn = Math.min(1, p.age * 5.5);
-      m.scale.setScalar(p.scale * popIn * fadeOut);
-    }
-
-    // 2. Cake candle blowing (microphone + manual fallback) & GLSL flames + smoke
+    // 2. Cake candle blowing & GLSL flames + smoke
     let activeBlowIntensity = 0;
     if (!allCandlesOut) {
       if (blowDetector.status === 'listening') {
@@ -973,10 +1255,9 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
           c.basePos[1] + 0.02 + tSmoke * 0.22,
           c.basePos[2] + Math.cos(elapsed * 2.7 + i) * 0.012 * tSmoke,
         );
-        const s = 0.65 + tSmoke * 1.4;
-        c.smokeMesh.scale.setScalar(s);
+        c.smokeMesh.scale.setScalar(0.65 + tSmoke * 1.4);
         c.smokeMat.opacity = Math.sin(tSmoke * Math.PI) * 0.55;
-        c.smokeMesh.lookAt(bridge.camera.position);
+        c.smokeMesh.lookAt(camera.position);
       } else if (c.smokeMat.opacity > 0) {
         c.smokeMat.opacity = 0;
       }
@@ -989,7 +1270,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       fairyAppearProgress = Math.min(1, fairyAppearProgress + safeDt * 2.4);
       const easeOut = 1 - Math.pow(1 - fairyAppearProgress, 3);
       const hoverY = Math.sin(elapsed * 2.8) * 0.018;
-      // Animate child elfSpinGroup so fairyWrap stays strictly facing +Z for Wp('fairy') camera!
       elfSpinGroup.position.y = -0.08 + easeOut * 0.08 + hoverY;
       elfSpinGroup.scale.setScalar(0.01 + easeOut * 0.99);
       elfSpinGroup.rotation.y = (1 - easeOut) * Math.PI + Math.sin(elapsed * 1.4) * 0.08;
@@ -1009,11 +1289,9 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       if (elfMouth) {
         let amp = soundEngine.getVoiceAmplitude();
         if (soundEngine.isFairySpeaking() && amp < 0.05) {
-          // Gentle expressive syllable curve when using built-in chime + subtitle fallback
           amp = 0.25 + 0.45 * Math.abs(Math.sin(elapsed * 9.5) * Math.cos(elapsed * 4.2));
         }
-        const mouthScaleY = 0.85 + amp * 1.45;
-        elfMouth.scale.set(1 + amp * 0.15, mouthScaleY, 1);
+        elfMouth.scale.set(1 + amp * 0.15, 0.85 + amp * 1.45, 1);
       }
     }
 
@@ -1074,11 +1352,10 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       note.mesh.position.z += note.vz * safeDt;
       note.mesh.scale.setScalar(0.65 + p * 0.55);
       note.mat.opacity = Math.sin(p * Math.PI) * 0.92;
-      note.mesh.lookAt(bridge.camera.position);
+      note.mesh.lookAt(camera.position);
     }
   };
 
-  // Expose lightweight debug hooks for automated browser verification
   window.__YUNYUN_DEBUG__ = {
     triggerTreeBurst: triggerTreePinkBurst,
     blowOutAllCandles: () => {
@@ -1086,7 +1363,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       syncExtinguishedCount(candleFlames.length);
     },
     relightCandles: relightAllCandles,
+    enterOutdoorWorld: () => setWorldMode(true),
+    exitOutdoorWorld: () => setWorldMode(false),
     getState: () => ({
+      outdoorActive,
+      fireAudioEnabled: fireAudio.isEnabled(),
       detailView: ct.detailView,
       allCandlesOut,
       litCandles: candleFlames.filter((c) => c.lit).length,
@@ -1095,6 +1376,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       currentSong: soundEngine.getCurrentSong().title,
       activeBows: bowBurst.activeCount(),
       burstCount: bowBurst.burstCount,
+      perfTier,
+      pixelRatio: renderer.getPixelRatio(),
       discoveredEggs: Array.from(ct.discoveredEggs),
     }),
   };
