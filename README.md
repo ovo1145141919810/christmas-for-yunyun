@@ -1,23 +1,56 @@
-# 🎄 松影平安夜 · 送给 Yunyun 的互动圣诞小屋 (`christmas-for-yunyun`)
+# 🎄 松影平安夜 · 送给 Yunyun 的专属 3D 互动圣诞小屋
 
-一座专为 **手机横屏** 打造的 2.5D/3D 互动圣诞小屋，灵感来自 [zerakii12/christmas-parlour](https://github.com/zerakii12/christmas-parlour)，采用复古冬青绿 × 暖金炉火 × 粉色蝴蝶结主题（并支持右上角一键切换奶油玫瑰 / 燕麦奶油墙色），零外部 CDN 依赖，适合国内手机 HTTPS 直连打开。
+> 在线访问（支持中国大陆手机横屏直接打开）：  
+> **https://ovo1145141919810.github.io/christmas-for-yunyun/**
 
-## ✨ 特色互动一览（共 20 项彩蛋）
-- 🎀 **圣诞树炸开散落粉色蝴蝶结**：点击圣诞树瞬间弹性炸开，漫天飘落 3D 粉色缎带蝴蝶结并自动重组。
-- 🎂 **吹灭蛋糕蜡烛 + 🧚 会说话的动漫男生圣诞小精灵**：点击桌上草莓蛋糕推近特写，对着手机麦克风吹气（同时支持长按/轻点兜底）吹灭 5 支动态烛火并冒出轻烟后，动漫男生圣诞小精灵从星光中飞出并播放你的专属录音与字幕！
-- 🐶 **玉桂狗小玩偶**：坐在茶几上的蓝白条纹围巾玉桂狗，轻点它会开心扑扇大耳朵、蹦跳并冒出蓝粉爱心。
-- 📻 **复古黄铜喇叭音响**：点击播放与切换经典圣诞歌曲，黑胶唱片旋转、金色音符随节拍飘出。
-- 🔥 **全屋治愈互动**：壁炉调火与炉火劈啪声、4 只晃动圣诞袜、壁炉打盹橘猫、极光飘雪拱窗与驯鹿雪橇、窗顶黄铜双铃、格纹摇椅雪人、泰迪熊/小狮子/小老鼠、壁炉双烛台、玻璃雪花水晶球、薄荷拐杖糖、立体圣诞故事书与加密心形密码信盒。
+本项目直接基于开源项目 **[zerakii12/christmas-parlour](https://github.com/zerakii12/christmas-parlour)**（Three.js r172 维多利亚冬青绿圣诞壁炉小屋）进行深度二次开发与 3D 扩展，完整保留原版全部 14 类互动彩蛋、真实景深特写与泛光渲染，并新增了 **5 个独立精雕 3D `.glb` 模型** 与 4 大专属浪漫互动。
 
-## 🎙️ 如何放入你的专属录音与自定义圣诞歌曲
-1. **小精灵录音**：把你的录音文件命名为 `fairy-voice.mp3`（或 `.m4a` / `.wav`）放入 `public/audio/` 目录，推送到 `main` 分支后自动生效。
-2. **自定义字幕**：可在 `src/config/themes.ts` 中修改 `GIFT_CONFIG.fairyDefaultMessage`。
-3. **自定义圣诞歌**：将 MP3 放入 `public/audio/songs/` 并在 `src/config/themes.ts` 的 `GIFT_CONFIG.customSongs` 中配置即可。
+---
 
-## 🛠️ 本地运行与测试
+## ✨ 新增专属功能与 3D 模型（共 18 类互动彩蛋）
+
+1. **🎀 粉色蝴蝶结炸开圣诞树（`pink_bow.glb`）**
+   - 圣诞树枝头常驻 12 枚 3D 粉色缎面蝴蝶结。
+   - 点击圣诞树或底部「🎀 炸蝴蝶结」按钮，圣诞树弹性嘭地炸开，52 枚 3D 粉色蝴蝶结随物理引擎飞舞、飘落并铺满地毯与茶几。
+2. **🎂 草莓许愿蛋糕 & 麦克风吹灭蜡烛（`cake.glb`）**
+   - 点击茶几上的双层草莓奶油蛋糕或「🎂 吹蜡烛」拉近景深特写。
+   - 5 根彩色蜡烛搭载自定义 GLSL 风力摇曳火焰着色器，支持**手机麦克风真实吹气**逐根吹灭（并升起袅袅白烟），同时提供「✨ 长按/轻点吹灭」无缝兜底与「🕯️ 重新点亮蜡烛」。
+3. **🧚 吹灭蜡烛唤出动漫男生小精灵（`anime_elf_boy.glb`）**
+   - 5 根蜡烛全部吹灭后，专属动漫男生圣诞小精灵伴随星尘旋舞飞出，悬浮在蛋糕上方，半透明水晶翅膀扇动、星光魔杖挥舞，嘴巴实时跟随语音振幅开合送出圣诞祝福。
+4. **🐶 1:1 三丽鸥玉桂狗小玩偶（`cinnamoroll.glb`）**
+   - 坐落在茶几上的精雕 3D 玉桂狗（大长垂耳、天蓝椭圆眼与高光、粉腮红、`ω` 小嘴、蓝白条纹围巾与卷尾），点击后开心跳跃并扑扇大耳朵，洒出星光特效。
+5. **📻 复古黄铜喇叭留声机音响（`gramophone.glb`）**
+   - 10 瓣花纹空心黄铜喇叭 + 黑胶唱盘，内置 4 首经典圣诞旋律（*Jingle Bells*、*Silent Night*、*We Wish You a Merry Christmas*、*Deck the Halls*），播放时唱盘旋转、喇叭律动、飘出金色音符，支持随时切歌。
+6. **📱 手机横屏专属优化 & 零外部 CDN**
+   - 竖屏打开自动弹出优雅横屏旋转引导（可一键跳过）；全部资源、着色器与 3D 模型均同源打包，中国大陆手机端秒开。
+
+---
+
+## 🎙️ 如何加入你的专属表白录音（小精灵开口说话）
+
+小精灵已内置实时音频波形分析器（Web Audio `AnalyserNode`）与口型同步逻辑，后续放入录音只需 2 步：
+
+1. 将你的语音文件命名为 `fairy-voice.mp3`（也支持 `.m4a` 或 `.wav`），放入 `public/audio/` 目录。
+2. 打开 `src/config/themes.ts`，将 `GIFT_CONFIG.fairyVoiceEnabled` 改为 `true`（并可按需修改 `fairyDefaultMessage` 同步字幕），然后提交推送即可自动更新在线网址：
+   ```bash
+   git add public/audio/fairy-voice.mp3 src/config/themes.ts
+   git commit -m "feat: add fairy voice recording for Yunyun"
+   git push origin main
+   ```
+
+---
+
+## 🛠️ 本地构建与测试
+
 ```bash
 npm install
 npm test
-npm run dev
 npm run build
 ```
+
+- 构建流程：`tsc --noEmit` 类型检查 → `vite build` 打包 3D 扩展脚本与样式 → `node scripts/assemble-parlour.mjs` 无损组装 `src/parlour-base.html` 至 `dist/index.html` → GitHub Actions 自动部署至 GitHub Pages。
+
+## 🙏 致谢与开源许可
+
+- 基础 3D 圣诞壁炉小屋场景与原版交互来源于开源项目 [zerakii12/christmas-parlour](https://github.com/zerakii12/christmas-parlour)。
+- Three.js 许可详见 [THREE-LICENSE.txt](./THREE-LICENSE.txt)。
