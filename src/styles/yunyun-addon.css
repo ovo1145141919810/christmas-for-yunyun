@@ -1,5 +1,48 @@
 /* Yunyun Custom Addon Styles layered seamlessly on top of christmas-parlour */
 
+/* Strictly lock screen size & disable mobile double-tap / pinch zoom across iOS Safari, Chrome & WeChat */
+html,
+body {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  touch-action: manipulation !important;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* touch-action is NOT inherited in CSS: explicitly lock child <canvas> so double-tapping window/cabin never zooms! */
+#canvas-wrap,
+#canvas-wrap canvas {
+  touch-action: none !important;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+button,
+input[type='range'],
+#control-dock,
+#table-shelf,
+#wall-palette,
+.yunyun-panel,
+#yunyun-outdoor-bar,
+#yunyun-portrait-guide {
+  touch-action: manipulation !important;
+}
+
+input[type='text'],
+input[type='password'],
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .yunyun-badge {
   margin-top: 3px;
   font-size: 12px;

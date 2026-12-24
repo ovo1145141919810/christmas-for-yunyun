@@ -477,6 +477,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   };
 
   canvasWrap.addEventListener('dblclick', (ev) => {
+    ev.preventDefault();
     handleCanvasDoubleGesture(ev.clientX, ev.clientY);
   });
 
@@ -1515,7 +1516,58 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   updateMicUI();
 }
 
+/**
+ * Locks mobile viewport scale so rapid taps, double-tapping the arched window/cabin,
+ * or accidental two-finger touches NEVER trigger browser zoom on iOS Safari / WeChat / Android.
+ */
+function installViewportZoomLock(): void {
+  const prevent = (ev: Event): void => {
+    ev.preventDefault();
+  };
+
+  // Block iOS Safari / WKWebView pinch-zoom gesture events
+  document.addEventListener('gesturestart', prevent, { passive: false });
+  document.addEventListener('gesturechange', prevent, { passive: false });
+  document.addEventListener('gestureend', prevent, { passive: false });
+
+  // Block multi-finger pinch zoom while preserving single-finger drag/tap
+  document.addEventListener(
+    'touchstart',
+    (ev: TouchEvent) => {
+      if (ev.touches.length > 1) ev.preventDefault();
+    },
+    { passive: false },
+  );
+  document.addEventListener(
+    'touchmove',
+    (ev: TouchEvent) => {
+      if (ev.touches.length > 1) ev.preventDefault();
+    },
+    { passive: false },
+  );
+
+  // Fallback double-tap zoom guard for legacy mobile/WeChat WebViews on non-button/canvas touches
+  let lastTouchEndAt = 0;
+  document.addEventListener(
+    'touchend',
+    (ev: TouchEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('button, input, textarea, select, a, label')) {
+        lastTouchEndAt = 0;
+        return;
+      }
+      const now = performance.now();
+      if (now - lastTouchEndAt <= 360) {
+        ev.preventDefault();
+      }
+      lastTouchEndAt = now;
+    },
+    { passive: false },
+  );
+}
+
 function bootstrap(): void {
+  installViewportZoomLock();
   if (window.__PARLOUR__) {
     void initYunyunAddon(window.__PARLOUR__);
     return;
