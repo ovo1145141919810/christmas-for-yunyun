@@ -47,7 +47,7 @@ const sealedHeartPayloadJson = JSON.stringify(buildSealedKeepsakePayload()).repl
 html = replaceFirst(
   html,
   `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />\n  <title>松影平安夜 · 圣诞壁炉互动壁纸</title>`,
-  `<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />\n  <title>松影平安夜 · 送给 Yunyun 的圣诞小屋</title>\n  <link rel="stylesheet" href="./assets/yunyun-addon.css" />\n  <script id="winter-parlour-letter-v1" type="application/json">${sealedHeartPayloadJson}</script>`,
+  `<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />\n  <title>送给 Yunyun 的圣诞小屋</title>\n  <link rel="stylesheet" href="./assets/yunyun-addon.css" />\n  <script id="winter-parlour-letter-v1" type="application/json">${sealedHeartPayloadJson}</script>`,
   'head viewport, title & sealed heart keepsake letter',
 );
 

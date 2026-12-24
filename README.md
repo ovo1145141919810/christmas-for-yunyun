@@ -1,4 +1,4 @@
-# 🎄 松影平安夜 · 送给 Yunyun 的专属 3D 互动圣诞小屋
+# 🎄 送给 Yunyun 的专属 3D 互动圣诞小屋
 
 > 在线访问（支持中国大陆手机横屏直接打开）：  
 > **https://ovo1145141919810.github.io/christmas-for-yunyun/**

@@ -442,7 +442,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         if (controlDock) controlDock.style.opacity = '';
         if (wallPalette) wallPalette.style.display = '';
         ge?.playSparkleChime?.(true);
-        He('🏠 回到温暖的松影圣诞小屋啦～', 2000);
+        He('🏠 回到温暖的圣诞小屋啦～', 2000);
       }
 
       window.requestAnimationFrame(() => {

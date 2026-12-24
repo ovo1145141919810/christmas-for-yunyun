@@ -3,7 +3,7 @@ import type { EggDefinition, SongEntry, WallThemeConfig, WallThemeId } from '../
 export const GIFT_CONFIG = {
   recipientName: 'Yunyun',
   pageTitle: '送给 Yunyun 的圣诞小屋',
-  subtitle: '松影平安夜 · 专属互动小屋',
+  subtitle: '专属互动圣诞小屋',
   /** 放入 public/audio/fairy-voice.mp3 后将此项改为 true 即可播放你的真人录音 */
   fairyVoiceEnabled: false,
   fairyVoiceUrls: [
