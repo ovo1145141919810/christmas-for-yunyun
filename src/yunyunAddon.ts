@@ -1317,27 +1317,28 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     // Pause hidden 3D pass completely while Snowletter cinema covers viewport at opacity 1
     window.__YUNYUN_PAUSE_3D__ = snowletterCinema.isBackgroundPaused();
 
-    // Proactive Adaptive FPS Governor: keeps Android & iOS locked smooth near 60fps
-    if (perfTier < 2 && elapsed > 1.4) {
+    // Sharpness-preserving Adaptive FPS Governor: never drops into blurry sub-1.25 DPR
+    if (perfTier < 2 && elapsed > 1.8) {
       fpsFrameAccum += 1;
       fpsTimeAccum += safeDt;
-      if (fpsTimeAccum >= 1.8) {
+      if (fpsTimeAccum >= 2.2) {
         const avgFps = fpsFrameAccum / fpsTimeAccum;
-        if (avgFps < 48 && perfTier === 0) {
+        if (avgFps < 30 && perfTier === 0) {
           perfTier = 1;
-          const nextDpr = Math.min(renderer.getPixelRatio(), 0.92);
+          const nextDpr = Math.min(renderer.getPixelRatio(), 1.45);
           renderer.setPixelRatio(nextDpr);
           composer?.setPixelRatio?.(nextDpr);
           if (bloomPass) {
             bloomPass.setSize(
-              Math.max(1, Math.floor(window.innerWidth * 0.25)),
-              Math.max(1, Math.floor(window.innerHeight * 0.25)),
+              Math.max(1, Math.floor(window.innerWidth * 0.32)),
+              Math.max(1, Math.floor(window.innerHeight * 0.32)),
             );
           }
-        } else if (avgFps < 34 && perfTier === 1) {
+        } else if (avgFps < 22 && perfTier === 1) {
           perfTier = 2;
-          renderer.setPixelRatio(0.8);
-          composer?.setPixelRatio?.(0.8);
+          const nextDpr = Math.min(renderer.getPixelRatio(), 1.25);
+          renderer.setPixelRatio(nextDpr);
+          composer?.setPixelRatio?.(nextDpr);
           if (bloomPass) {
             bloomPass.enabled = false;
           }

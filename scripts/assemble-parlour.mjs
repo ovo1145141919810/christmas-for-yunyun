@@ -70,8 +70,8 @@ html = replaceFirst(
 html = replaceExactOnce(
   html,
   `const $e=new Kn(40,window.innerWidth/window.innerHeight,.1,40),ir=new Yv({antialias:!0,powerPreference:"high-performance",preserveDrawingBuffer:!0});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,2));`,
-  `const __isMob=window.innerWidth<=980||/Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent),$e=new Kn(40,window.innerWidth/window.innerHeight,.1,40),ir=new Yv({antialias:!1,powerPreference:"high-performance",preserveDrawingBuffer:!1});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,__isMob?1.05:1.5));`,
-  'renderer fast-clear and mobile/Android DPR',
+  `const __isMob=window.innerWidth<=980||/Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent),$e=new Kn(40,window.innerWidth/window.innerHeight,.1,40),ir=new Yv({antialias:!1,powerPreference:"high-performance",preserveDrawingBuffer:!1});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,__isMob?1.75:2));`,
+  'renderer fast-clear and sharp Retina mobile/desktop DPR',
 );
 
 html = replaceExactOnce(
@@ -84,15 +84,8 @@ html = replaceExactOnce(
 html = replaceExactOnce(
   html,
   `const SS=new Ni(new et(window.innerWidth,window.innerHeight),.235,.31,.89);`,
-  `const __bScale=__isMob?.32:.5;const SS=new Ni(new et(Math.max(1,Math.floor(window.innerWidth*__bScale)),Math.max(1,Math.floor(window.innerHeight*__bScale))),.235,.31,.89);`,
+  `const __bScale=__isMob?.4:.5;const SS=new Ni(new et(Math.max(1,Math.floor(window.innerWidth*__bScale)),Math.max(1,Math.floor(window.innerHeight*__bScale))),.235,.31,.89);`,
   'adaptive mobile/desktop UnrealBloomPass resolution',
-);
-
-html = replaceExactOnce(
-  html,
-  `const vp=new ud(a5);Vr.addPass(vp);`,
-  `const vp=new ud(a5);vp.enabled=!__isMob;Vr.addPass(vp);`,
-  'disable heavy 12-tap FXAA fullscreen pass on mobile',
 );
 
 html = replaceExactOnce(
