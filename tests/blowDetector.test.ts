@@ -30,6 +30,24 @@ describe('computeBlowIntensity', () => {
     expect(score).toBeGreaterThan(0.6);
     expect(score).toBeLessThanOrEqual(1);
   });
+
+  it('detects gentle phone-distance blowing with upper-mid air rush above ambient floor', () => {
+    const bins = new Uint8Array(512);
+    const lowStart = Math.floor(100 / binHz);
+    const midEnd = Math.ceil(3000 / binHz);
+    for (let i = lowStart; i <= midEnd; i++) {
+      bins[i] = i < Math.floor(1150 / binHz) ? 28 : 44;
+    }
+    const score = computeBlowIntensity(bins, sampleRate, fftSize, 10);
+    expect(score).toBeGreaterThan(0.15);
+    expect(score).toBeLessThanOrEqual(1);
+  });
+
+  it('ignores steady room background noise below ambient floor', () => {
+    const bins = new Uint8Array(512);
+    bins.fill(16);
+    expect(computeBlowIntensity(bins, sampleRate, fftSize, 15)).toBe(0);
+  });
 });
 
 describe('advanceBlowProgress', () => {

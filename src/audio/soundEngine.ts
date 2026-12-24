@@ -541,6 +541,27 @@ export class ChristmasSoundEngine {
     });
   }
 
+  /** Warm magical wish-granted blessing fanfare played when all 5 cake candles are blown out */
+  playBlessingFanfare(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const arpeggio = [
+      { midi: 72, harmony: 60, t: 0 },
+      { midi: 76, harmony: 64, t: 110 },
+      { midi: 79, harmony: 67, t: 220 },
+      { midi: 84, harmony: 72, t: 340 },
+      { midi: 88, harmony: 76, t: 480 },
+      { midi: 91, harmony: 79, t: 620 },
+      { midi: 96, harmony: 72, t: 780 },
+    ];
+    for (const step of arpeggio) {
+      window.setTimeout(() => {
+        this.playWarmCelesta(midiToFreq(step.midi), 1.35, 0.15);
+        this.playWarmPad(midiToFreq(step.harmony), 1.5, 0.055);
+      }, step.t);
+    }
+  }
+
   playPuffSfx(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;

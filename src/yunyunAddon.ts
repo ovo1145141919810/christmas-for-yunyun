@@ -277,32 +277,41 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       <button id="btn-yunyun-return-indoor" type="button">🏠 回到小屋</button>
     </div>
 
+    <div id="yunyun-wish-banner" role="status" aria-live="polite">
+      ✨ 愿望成真 · 专属圣诞祝福送给 ${GIFT_CONFIG.recipientName} ✨
+    </div>
+
     <div id="yunyun-cake-panel" class="yunyun-panel hidden" role="dialog" aria-label="许愿吹蜡烛">
       <div class="yunyun-panel-head">
         <span>🎂 草莓许愿蛋糕</span>
         <span id="yunyun-candle-count">剩余 5 根蜡烛</span>
       </div>
+      <div id="yunyun-mic-live" class="yunyun-mic-live">
+        <span id="yunyun-mic-dot" class="yunyun-mic-dot idle"></span>
+        <span id="yunyun-mic-label">准备开启麦克风，对着手机轻吹即可吹灭蜡烛</span>
+      </div>
       <div id="yunyun-blow-hint" class="yunyun-panel-sub">
-        对着手机麦克风轻轻吹气，或长按/轻点下方按钮吹灭 5 根蜡烛，唤出专属圣诞小精灵～
+        对着手机轻轻吹气，或直接点击蛋糕 / 长按下方按钮吹灭 5 根蜡烛，解锁专属圣诞祝福～
       </div>
       <div class="yunyun-meter-track">
         <div id="yunyun-blow-fill" class="yunyun-meter-fill"></div>
       </div>
       <div class="yunyun-btn-row">
-        <button id="btn-yunyun-mic" class="yunyun-chip" type="button">🎤 麦克风吹气</button>
-        <button id="btn-yunyun-manual-blow" class="yunyun-chip pink" type="button">✨ 长按/轻点吹灭</button>
+        <button id="btn-yunyun-mic" class="yunyun-chip" type="button">🎤 开启麦克风吹气</button>
+        <button id="btn-yunyun-manual-blow" class="yunyun-chip pink" type="button">💨 长按/轻点吹灭</button>
       </div>
     </div>
 
     <div id="yunyun-fairy-panel" class="yunyun-panel hidden" role="status" aria-live="polite">
       <div class="yunyun-panel-head">
-        <span>🧚 专属圣诞小精灵</span>
-        <span id="yunyun-fairy-status">✨ 魔法悄悄话</span>
+        <span>🎄 致 ${GIFT_CONFIG.recipientName} 的圣诞祝福</span>
+        <span id="yunyun-fairy-status">1 / ${GIFT_CONFIG.fairyBlessings.length} ✨</span>
       </div>
       <div id="yunyun-fairy-text" class="yunyun-fairy-text">${GIFT_CONFIG.fairyDefaultMessage}</div>
-      <div class="yunyun-btn-row">
-        <button id="btn-yunyun-replay" class="yunyun-chip pink" type="button">🔊 再听一遍</button>
-        <button id="btn-yunyun-relight" class="yunyun-chip" type="button">🕯️ 重新点亮蜡烛</button>
+      <div class="yunyun-btn-row compact">
+        <button id="btn-yunyun-next-blessing" class="yunyun-chip pink" type="button">💌 换一句</button>
+        <button id="btn-yunyun-replay" class="yunyun-chip" type="button">🔊 再听一遍</button>
+        <button id="btn-yunyun-relight" class="yunyun-chip" type="button">🕯️ 再许愿</button>
       </div>
     </div>
 
@@ -320,8 +329,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   const btnCallSanta = document.getElementById('btn-yunyun-call-santa') as HTMLButtonElement;
   const btnReturnIndoor = document.getElementById('btn-yunyun-return-indoor') as HTMLButtonElement;
 
+  const wishBanner = document.getElementById('yunyun-wish-banner')!;
   const cakePanel = document.getElementById('yunyun-cake-panel')!;
   const candleCountEl = document.getElementById('yunyun-candle-count')!;
+  const micDotEl = document.getElementById('yunyun-mic-dot')!;
+  const micLabelEl = document.getElementById('yunyun-mic-label')!;
   const blowHintEl = document.getElementById('yunyun-blow-hint')!;
   const blowFillEl = document.getElementById('yunyun-blow-fill')!;
   const btnMic = document.getElementById('btn-yunyun-mic') as HTMLButtonElement;
@@ -329,6 +341,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   const fairyPanel = document.getElementById('yunyun-fairy-panel')!;
   const fairyStatusEl = document.getElementById('yunyun-fairy-status')!;
+  const fairyTextEl = document.getElementById('yunyun-fairy-text')!;
+  const btnNextBlessing = document.getElementById('btn-yunyun-next-blessing') as HTMLButtonElement;
   const btnReplay = document.getElementById('btn-yunyun-replay') as HTMLButtonElement;
   const btnRelight = document.getElementById('btn-yunyun-relight') as HTMLButtonElement;
 
@@ -555,10 +569,10 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   cakeGlb.root.scale.setScalar(0.52);
   cakeWrap.add(cakeGlb.root);
 
-  const cakeHitbox = createHitboxMesh(THREE, 0.42, 0.36, 0.42, 0.18, {
+  const cakeHitbox = createHitboxMesh(THREE, 0.48, 0.44, 0.48, 0.21, {
     type: 'cake',
     isTableProp: true,
-    label: '🎂 点击凑近草莓蛋糕，用嘴吹灭蜡烛许愿',
+    label: '🎂 点击草莓蛋糕，用嘴吹灭蜡烛并收获圣诞祝福',
   });
   cakeWrap.add(cakeHitbox);
   Pt.interactables.push(cakeHitbox);
@@ -841,11 +855,66 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   let cinnaExcitedTimer = 0;
   let noteSpawnAccum = 0;
   let nextNoteCursor = 0;
+  let blessingIndex = 0;
+  let wishBannerTimer: number | null = null;
 
   // Lightweight Adaptive FPS Governor: prevents frame drops on lower-power mobile GPUs
   let fpsFrameAccum = 0;
   let fpsTimeAccum = 0;
   let perfTier = 0; // 0 = default, 1 = dpr 1.0, 2 = dpr 0.85 + bloom off
+
+  const updateMicUI = (): void => {
+    const st = blowDetector.status;
+    if (st === 'listening') {
+      micDotEl.classList.remove('idle');
+      micLabelEl.textContent = '麦克风聆听中 · 对着手机轻轻吹气吧！';
+      btnMic.textContent = '🎤 关闭麦克风';
+    } else if (st === 'denied') {
+      micDotEl.classList.add('idle');
+      micLabelEl.textContent = '未开启麦克风权限 · 可点蛋糕或下方按钮吹灭';
+      btnMic.textContent = '🎤 重试麦克风';
+    } else if (st === 'unsupported') {
+      micDotEl.classList.add('idle');
+      micLabelEl.textContent = '当前环境未启用麦克风 · 直接点蛋糕或按钮吹灭';
+      btnMic.textContent = '🎤 需 HTTPS 麦克风';
+    } else {
+      micDotEl.classList.add('idle');
+      micLabelEl.textContent = '点击左侧开启麦克风吹气，或直接轻点吹灭蜡烛';
+      btnMic.textContent = '🎤 开启麦克风吹气';
+    }
+  };
+
+  const requestMicListening = async (silentIfFailed = false): Promise<void> => {
+    if (allCandlesOut || blowDetector.status === 'listening') return;
+    if (!silentIfFailed) {
+      btnMic.textContent = '🎤 正在请求权限…';
+    }
+    const status = await blowDetector.start();
+    updateMicUI();
+    if (status === 'listening') {
+      blowHintEl.textContent = '麦克风已就绪！对着手机底部麦克风轻轻吹一口气，看烛火摇曳熄灭～';
+    } else if (status === 'denied') {
+      blowHintEl.textContent = '未开启麦克风也没关系，直接点击蛋糕或长按「长按/轻点吹灭」即可吹灭蜡烛～';
+    } else if (status === 'unsupported') {
+      blowHintEl.textContent = '当前环境不支持麦克风，直接点击蛋糕或右侧按钮即可吹灭蜡烛许愿～';
+    }
+  };
+
+  const showWishBanner = (): void => {
+    document.getElementById('toast')?.classList.add('hidden');
+    wishBanner.classList.add('show');
+    if (wishBannerTimer !== null) window.clearTimeout(wishBannerTimer);
+    wishBannerTimer = window.setTimeout(() => {
+      wishBanner.classList.remove('show');
+    }, 3800);
+  };
+
+  const renderBlessingCard = (idx: number): void => {
+    const list = GIFT_CONFIG.fairyBlessings;
+    blessingIndex = ((idx % list.length) + list.length) % list.length;
+    fairyTextEl.textContent = list[blessingIndex];
+    fairyStatusEl.textContent = `${blessingIndex + 1} / ${list.length} ✨`;
+  };
 
   const updateCandlePanelUI = (): void => {
     const litCount = candleFlames.filter((c) => c.lit).length;
@@ -856,6 +925,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   const triggerFairyEntrance = async (): Promise<void> => {
     allCandlesOut = true;
     blowDetector.stop();
+    updateMicUI();
     cakePanel.classList.add('hidden');
     await ensureElfLoaded();
 
@@ -864,43 +934,50 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     rn('cake');
     rn('fairy');
 
+    // Grand celebratory blessing fanfare + rose-gold stardust burst from the cake!
+    soundEngine.playBlessingFanfare();
     const worldPos = new THREE.Vector3();
     fairyWrap.getWorldPosition(worldPos);
-    Pt.spawnMagicBurst(worldPos.add(new THREE.Vector3(0, 0.15, 0)), 64, 0xffd38c, 1.55);
-    Pt.spawnMagicBurst(worldPos, 36, 0xffa8cc, 1.25);
+    Pt.spawnMagicBurst(worldPos.add(new THREE.Vector3(0, 0.14, 0)), 78, 0xffd38c, 1.75);
+    Pt.spawnMagicBurst(worldPos, 52, 0xffa8cc, 1.45);
+    showWishBanner();
 
     Ai('fairy');
 
+    renderBlessingCard(0);
     fairyPanel.classList.remove('hidden');
-    fairyStatusEl.textContent = '正在送出祝福…';
     void soundEngine.playFairyVoice(() => {
-      fairyStatusEl.textContent = '祝福播放完毕 ✨';
+      fairyStatusEl.textContent = `${blessingIndex + 1} / ${GIFT_CONFIG.fairyBlessings.length} ✨`;
     }).then((mode) => {
-      fairyStatusEl.textContent = mode === 'recording' ? '🎙️ 专属语音中' : '✨ 魔法悄悄话';
+      if (mode === 'recording') {
+        fairyStatusEl.textContent = '🎙️ 专属语音中';
+      }
     });
-
-    if (!ct.cleanMode) {
-      He('🧚 蜡烛全部吹灭啦！专属圣诞小精灵飞出来对你说话了～', 3200);
-    }
   };
 
   const syncExtinguishedCount = (extinguishedCount: number): void => {
+    let newlyBlownIndex = -1;
     for (let i = 0; i < candleFlames.length; i++) {
       const shouldBeLit = i >= extinguishedCount;
       if (candleFlames[i].lit && !shouldBeLit) {
         candleFlames[i].lit = false;
-        candleFlames[i].smokeTimer = 2.4;
+        candleFlames[i].smokeTimer = 2.6;
         soundEngine.playPuffSfx();
+        newlyBlownIndex = i;
       }
     }
     updateCandlePanelUI();
     if (extinguishedCount >= candleFlames.length && !allCandlesOut) {
       void triggerFairyEntrance();
+    } else if (newlyBlownIndex >= 0 && !ct.cleanMode) {
+      const prompt = GIFT_CONFIG.candleBlowPrompts[newlyBlownIndex];
+      if (prompt) He(prompt, 1800);
     }
   };
 
   const relightAllCandles = (): void => {
     soundEngine.stopFairyVoice();
+    wishBanner.classList.remove('show');
     allCandlesOut = false;
     blowProgress = 0;
     blowWind = 0;
@@ -917,10 +994,12 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       c.smokeMat.opacity = 0;
     }
     updateCandlePanelUI();
+    updateMicUI();
     soundEngine.playCuteChime(86);
     Ai('cake');
+    void requestMicListening(true);
     if (!ct.cleanMode) {
-      He('🕯️ 5 根许愿蜡烛重新点亮啦，再吹一次试试吧！', 2200);
+      He('🕯️ 5 根许愿蜡烛重新点亮啦，再吹一次许个新愿望吧！', 2200);
     }
   };
 
@@ -994,22 +1073,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     void ensureElfLoaded();
     if (blowDetector.status === 'listening') {
       blowDetector.stop();
-      btnMic.textContent = '🎤 麦克风吹气';
-      blowHintEl.textContent = '已关闭麦克风，随时可以再开启或使用右侧吹灭按钮～';
+      updateMicUI();
+      blowHintEl.textContent = '已暂停麦克风，随时可以重新开启，或直接点蛋糕/按钮吹灭～';
       return;
     }
-    btnMic.textContent = '🎤 正在请求权限…';
-    const status = await blowDetector.start();
-    if (status === 'listening') {
-      btnMic.textContent = '🎤 正在聆听吹气…';
-      blowHintEl.textContent = '请对着手机底部麦克风轻轻吹气，把 5 根蜡烛都吹灭吧！';
-    } else if (status === 'denied') {
-      btnMic.textContent = '🎤 权限被拒';
-      blowHintEl.textContent = '未能开启麦克风，直接长按或轻点「长按/轻点吹灭」也能吹灭蜡烛哦～';
-    } else {
-      btnMic.textContent = '🎤 需 HTTPS 环境';
-      blowHintEl.textContent = '当前环境不支持麦克风，请用右侧「长按/轻点吹灭」按钮许愿～';
-    }
+    await requestMicListening(false);
   });
 
   let lastManualPuffAt = 0;
@@ -1020,9 +1088,10 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     soundEngine.unlock();
     void ensureElfLoaded();
     if (!allCandlesOut) {
-      const next = advanceBlowProgress(blowProgress, 1.0, 0.28, candleFlames.length);
+      const next = advanceBlowProgress(blowProgress, 1.0, 0.24, candleFlames.length);
       blowProgress = next.progress;
-      blowWind = Math.max(blowWind, 0.9);
+      blowDetector.syncProgress(blowProgress);
+      blowWind = Math.max(blowWind, 0.92);
       syncExtinguishedCount(next.candlesExtinguished);
     }
   };
@@ -1038,13 +1107,26 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   window.addEventListener('pointerup', stopManualBlow);
   window.addEventListener('pointercancel', stopManualBlow);
 
+  btnNextBlessing.addEventListener('click', () => {
+    soundEngine.unlock();
+    renderBlessingCard(blessingIndex + 1);
+    soundEngine.playCuteChime(88);
+    const wp = new THREE.Vector3();
+    fairyWrap.getWorldPosition(wp);
+    Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.22, 0.06)), 32, 0xffd794, 1.05);
+    Pt.spawnMagicBurst(wp, 18, 0xffa8cc, 0.85);
+  });
+
   btnReplay.addEventListener('click', () => {
     soundEngine.unlock();
     fairyStatusEl.textContent = '正在重播祝福…';
     void soundEngine.playFairyVoice(() => {
-      fairyStatusEl.textContent = '祝福播放完毕 ✨';
+      fairyStatusEl.textContent = `${blessingIndex + 1} / ${GIFT_CONFIG.fairyBlessings.length} ✨`;
     }).then((mode) => {
-      fairyStatusEl.textContent = mode === 'recording' ? '🎙️ 专属语音中' : '✨ 魔法悄悄话';
+      fairyStatusEl.textContent =
+        mode === 'recording'
+          ? '🎙️ 专属语音中'
+          : `${blessingIndex + 1} / ${GIFT_CONFIG.fairyBlessings.length} ✨`;
     });
   });
 
@@ -1066,8 +1148,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       fairyPanel.classList.remove('hidden');
     } else {
       Ai('cake');
+      if (blowDetector.status === 'idle') {
+        void requestMicListening(true);
+      }
       if (!ct.cleanMode) {
-        He('🎂 凑近草莓许愿蛋糕啦！对着麦克风吹气或点击按钮吹灭蜡烛～', 2400);
+        He('🎂 凑近草莓许愿蛋糕啦！对着手机轻轻吹气，或点蛋糕吹灭蜡烛许愿～', 2600);
       }
     }
   });
@@ -1089,10 +1174,18 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       interactCinnamoroll();
     } else if (view === 'speaker') {
       if (!soundEngine.isMusicPlaying()) toggleGramophone();
-    } else if (view === 'cake' && allCandlesOut) {
-      fairyPanel.classList.remove('hidden');
+    } else if (view === 'cake') {
+      if (allCandlesOut) {
+        fairyPanel.classList.remove('hidden');
+      } else if (blowDetector.status === 'idle') {
+        void requestMicListening(true);
+      }
     }
   });
+
+  // Track previous detailView so clicking cake while ALREADY zoomed in blows a candle puff,
+  // and leaving cake view cleanly releases the microphone!
+  let prevDetailView: string | null = null;
 
   // Custom 3D raycast click dispatch
   window.__YUNYUN_CLICK__ = (interact) => {
@@ -1114,14 +1207,22 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       if (allCandlesOut) {
         Ai('fairy');
         fairyPanel.classList.remove('hidden');
-      } else if (!ct.cleanMode) {
-        He('🎂 凑近草莓许愿蛋糕！吹灭 5 根蜡烛看看会出现谁吧～', 2400);
+      } else if (prevDetailView === 'cake') {
+        // Already zoomed onto cake: direct tap/click on cake blows a crisp puff of wind!
+        triggerManualPuff();
+      } else {
+        if (blowDetector.status === 'idle') {
+          void requestMicListening(true);
+        }
+        if (!ct.cleanMode) {
+          He('🎂 凑近草莓许愿蛋糕！对着手机轻轻吹气，把 5 根蜡烛都吹灭收获祝福吧～', 2800);
+        }
       }
     } else if (interact.type === 'fairy') {
       soundEngine.unlock();
       fairyPanel.classList.remove('hidden');
       void soundEngine.playFairyVoice(() => {
-        fairyStatusEl.textContent = '祝福播放完毕 ✨';
+        fairyStatusEl.textContent = `${blessingIndex + 1} / ${GIFT_CONFIG.fairyBlessings.length} ✨`;
       });
     } else if (interact.type === 'cinnamoroll') {
       interactCinnamoroll();
@@ -1167,6 +1268,12 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }
 
     // Sync cake & fairy overlay visibility with active detailView & cleanMode
+    if (prevDetailView === 'cake' && ct.detailView !== 'cake' && blowDetector.status === 'listening') {
+      blowDetector.stop();
+      updateMicUI();
+    }
+    prevDetailView = ct.detailView ?? null;
+
     const showCakePanel = !ct.cleanMode && ct.detailView === 'cake' && !allCandlesOut;
     cakePanel.classList.toggle('hidden', !showCakePanel);
     if (ct.cleanMode) {
@@ -1219,7 +1326,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       if (blowDetector.status === 'listening') {
         const sampled = blowDetector.sample(safeDt, candleFlames.length);
         activeBlowIntensity = Math.max(activeBlowIntensity, sampled.intensity);
-        if (sampled.intensity > 0.12) {
+        if (sampled.intensity > 0.08) {
           blowProgress = Math.max(blowProgress, sampled.state.progress);
           syncExtinguishedCount(sampled.state.candlesExtinguished);
         }
@@ -1228,6 +1335,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         activeBlowIntensity = Math.max(activeBlowIntensity, 0.92);
         const next = advanceBlowProgress(blowProgress, 0.92, safeDt, candleFlames.length);
         blowProgress = next.progress;
+        blowDetector.syncProgress(blowProgress);
         syncExtinguishedCount(next.candlesExtinguished);
       } else if (blowDetector.status !== 'listening' && blowProgress > 0 && !allCandlesOut) {
         const next = advanceBlowProgress(blowProgress, 0, safeDt, candleFlames.length);
@@ -1383,6 +1491,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   };
 
   updateCandlePanelUI();
+  updateMicUI();
 }
 
 function bootstrap(): void {
