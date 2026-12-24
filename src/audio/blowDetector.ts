@@ -2,8 +2,9 @@ export type BlowDetectorStatus = 'idle' | 'listening' | 'denied' | 'unsupported'
 
 /**
  * Pure spectral blow detector calibrated for real mobile & laptop microphones:
- * distinguishes broadband breath/air turbulence ("呼——", 80Hz - 3400Hz)
- * from silence, steady room ambient hum, or narrow tonal speech/whistles.
+ * distinguishes genuine close-range mouth blowing ("呼——", strong broadband
+ * diaphragm wind turbulence in 80Hz - 1150Hz) from silence, steady room/fan noise,
+ * background speakers, or narrow tonal speech/whistles.
  * Returns normalized blow intensity in [0, 1].
  */
 export function computeBlowIntensity(
@@ -22,18 +23,18 @@ export function computeBlowIntensity(
 
   if (lowEnd <= lowStart) return 0;
 
+  const floorOffset = Math.max(0, ambientFloor);
+
   let lowSum = 0;
   let lowCount = 0;
   let lowActive = 0;
   let lowMax = 0;
 
-  const floorOffset = Math.max(0, ambientFloor);
-
   for (let i = lowStart; i <= lowEnd; i++) {
     const v = Math.max(0, freqBins[i] - floorOffset);
     lowSum += v;
     lowCount += 1;
-    if (v > 22) lowActive += 1;
+    if (v >= 28) lowActive += 1;
     if (v > lowMax) lowMax = v;
   }
 
@@ -45,7 +46,7 @@ export function computeBlowIntensity(
     const v = Math.max(0, freqBins[i] - floorOffset);
     midSum += v;
     midCount += 1;
-    if (v > 18) midActive += 1;
+    if (v > 26) midActive += 1;
     if (v > midMax) midMax = v;
   }
 
@@ -54,21 +55,32 @@ export function computeBlowIntensity(
   const lowSpread = lowActive / Math.max(1, lowCount);
   const midSpread = midCount > 0 ? midActive / midCount : 0;
 
-  // Broadband breath floods many bins evenly; a single whistle or tonal voice spikes 1-2 bins.
+  // Broadband breath fills many bins evenly; speech/whistles spike narrow harmonics.
   const lowFlatness = lowMax > 0 ? lowMean / lowMax : 0;
   const midFlatness = midMax > 0 ? midMean / midMax : 0;
 
-  const isLowBreath = lowMean >= 24 && lowSpread >= 0.3 && lowFlatness >= 0.25;
-  // Soft "fff/hhh" blowing into an iPhone/laptop mic with hardware high-pass creates strong mid air-rush
-  const isAirRushBreath = midMean >= 26 && midSpread >= 0.35 && midFlatness >= 0.28 && lowMean >= 12;
+  // Real mouth blowing hits the mic capsule diaphragm with strong low-mid wind energy
+  const isWindBreath =
+    lowMean >= 34 &&
+    lowSpread >= 0.36 &&
+    lowFlatness >= 0.3 &&
+    lowMean >= midMean * 0.58;
 
-  if (!isLowBreath && !isAirRushBreath) {
+  // High-pass phone mics still carry broad air rush across both low & mid bands
+  const isAirRushBreath =
+    lowMean >= 22 &&
+    midMean >= 36 &&
+    lowSpread >= 0.28 &&
+    midSpread >= 0.42 &&
+    midFlatness >= 0.32;
+
+  if (!isWindBreath && !isAirRushBreath) {
     return 0;
   }
 
-  const combinedMean = Math.max(lowMean, midMean * 0.85, lowMean * 0.68 + midMean * 0.52);
-  const spreadBoost = 0.65 + Math.max(lowSpread, midSpread) * 0.35;
-  const raw = ((combinedMean - 12) / 72) * spreadBoost;
+  const combinedMean = Math.max(lowMean, midMean * 0.85, lowMean * 0.72 + midMean * 0.45);
+  const spreadBoost = 0.62 + Math.max(lowSpread, midSpread) * 0.38;
+  const raw = ((combinedMean - 24) / 76) * spreadBoost;
   return Math.max(0, Math.min(1, raw));
 }
 
@@ -89,11 +101,10 @@ export function advanceBlowProgress(
 ): BlowProgressState {
   const safeDt = Math.min(Math.max(dt, 0), 0.1);
   let next = currentProgress;
-  if (blowIntensity > 0.12) {
+  if (blowIntensity > 0.14) {
     next = Math.min(1, currentProgress + blowIntensity * safeDt * 1.18);
   } else {
-    // Very gentle decay so pausing between two breaths doesn't feel frustrating
-    next = Math.max(0, currentProgress - safeDt * 0.055);
+    next = Math.max(0, currentProgress - safeDt * 0.06);
   }
   const candlesExtinguished = Math.min(totalCandles, Math.floor(next * totalCandles + 0.0001));
   return {
@@ -112,6 +123,7 @@ export class MicrophoneBlowDetector {
   private progress = 0;
   private ambientFloor = 0;
   private calibrationFrames = 0;
+  private silentWarmupFrames = 0;
 
   async start(): Promise<BlowDetectorStatus> {
     if (this.status === 'listening') return this.status;
@@ -148,6 +160,7 @@ export class MicrophoneBlowDetector {
       this.progress = 0;
       this.ambientFloor = 0;
       this.calibrationFrames = 0;
+      this.silentWarmupFrames = 0;
       this.status = 'listening';
       return this.status;
     } catch {
@@ -171,18 +184,36 @@ export class MicrophoneBlowDetector {
 
     this.analyser.getByteFrequencyData(this.freqBins);
 
-    // Silent ~200ms ambient noise-floor calibration right after opening mic
-    // (prevents false triggers from fireplace audio, Christmas music, or virtual mics)
-    if (this.calibrationFrames < 12) {
-      let sum = 0;
-      const sampleEnd = Math.min(this.freqBins.length, 76);
-      for (let i = 2; i < sampleEnd; i++) sum += this.freqBins[i];
-      const frameMean = sum / Math.max(1, sampleEnd - 2);
+    const sampleEnd = Math.min(this.freqBins.length, 76);
+    let sum = 0;
+    let frameMax = 0;
+    for (let i = 2; i < sampleEnd; i++) {
+      const v = this.freqBins[i];
+      sum += v;
+      if (v > frameMax) frameMax = v;
+    }
+    const frameMean = sum / Math.max(1, sampleEnd - 2);
+
+    // Wait for audio hardware driver to finish silent startup before calibrating ambient floor!
+    if (this.calibrationFrames < 18) {
+      if (frameMax <= 3 && this.silentWarmupFrames < 45) {
+        this.silentWarmupFrames += 1;
+        return {
+          intensity: 0,
+          state: {
+            progress: this.progress,
+            candlesExtinguished: Math.floor(this.progress * totalCandles),
+            completed: false,
+          },
+        };
+      }
       this.ambientFloor =
-        this.calibrationFrames === 0 ? frameMean : this.ambientFloor * 0.72 + frameMean * 0.28;
+        this.calibrationFrames === 0
+          ? frameMean
+          : Math.max(this.ambientFloor * 0.7 + frameMean * 0.3, frameMean * 0.92);
       this.calibrationFrames += 1;
-      if (this.calibrationFrames >= 12) {
-        this.ambientFloor = Math.min(this.ambientFloor * 1.12 + 4, 95);
+      if (this.calibrationFrames >= 18) {
+        this.ambientFloor = Math.min(this.ambientFloor * 1.18 + 6, 135);
       }
       return {
         intensity: 0,
@@ -200,6 +231,12 @@ export class MicrophoneBlowDetector {
       this.analyser.fftSize,
       this.ambientFloor,
     );
+
+    // Gently adapt ambient floor whenever user is not actively blowing
+    if (intensity === 0) {
+      this.ambientFloor = Math.min(this.ambientFloor * 0.96 + (frameMean * 1.1 + 4) * 0.04, 135);
+    }
+
     const state = advanceBlowProgress(this.progress, intensity, dt, totalCandles);
     this.progress = state.progress;
     if (state.completed) {
@@ -216,6 +253,7 @@ export class MicrophoneBlowDetector {
   resetProgress(): void {
     this.progress = 0;
     this.calibrationFrames = 0;
+    this.silentWarmupFrames = 0;
     this.ambientFloor = 0;
     if (this.status === 'completed') {
       this.status = 'idle';
