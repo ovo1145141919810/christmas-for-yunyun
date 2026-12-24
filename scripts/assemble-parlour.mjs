@@ -267,7 +267,7 @@ html = replaceLast(
 html = replaceLast(
   html,
   `      <li data-egg="cozy"><span>🧸</span><div><strong>炉边的毛绒伙伴</strong><small>熊会张臂拥抱，狮子摇鬃点头，抱胡萝卜的兔子会挥爪。墙角的鼠洞和拐杖糖也可以轻点。</small></div></li>\n    </ul>`,
-  `      <li data-egg="cozy"><span>🧸</span><div><strong>炉边的毛绒伙伴</strong><small>熊会张臂拥抱，狮子摇鬃点头，抱胡萝卜的兔子会挥爪。墙角的鼠洞和拐杖糖也可以轻点。</small></div></li>\n      <li data-egg="cake"><span>🎂</span><div><strong>草莓许愿蛋糕</strong><small>点击茶几上的草莓奶油蛋糕，用嘴吹灭 5 根蜡烛许下圣诞愿望</small></div></li>\n      <li data-egg="fairy"><span>🧚</span><div><strong>会说话的圣诞小精灵</strong><small>吹灭全部 5 根蛋糕蜡烛后，可爱的小精灵男孩会飞出来送出专属祝福</small></div></li>\n      <li data-egg="cinnamoroll"><span>🐶</span><div><strong>玉桂狗小玩偶</strong><small>轻点茶几上围着蓝白条纹围巾的玉桂狗，看它开心扑扇大耳朵</small></div></li>\n      <li data-egg="speaker"><span>📻</span><div><strong>复古黄铜喇叭音响</strong><small>点击茶几上的复古黄铜留声机，播放或暂停专属冬日《初雪歌单》</small></div></li>\n    </ul>`,
+  `      <li data-egg="cozy"><span>🧸</span><div><strong>炉边的毛绒伙伴</strong><small>熊会张臂拥抱，狮子摇鬃点头，抱胡萝卜的兔子会挥爪。墙角的鼠洞和拐杖糖也可以轻点。</small></div></li>\n      <li data-egg="cake"><span>🎂</span><div><strong>草莓许愿蛋糕</strong><small>点击茶几上的草莓奶油蛋糕，用嘴吹灭 5 根蜡烛许下圣诞愿望</small></div></li>\n      <li data-egg="fairy"><span>🧚</span><div><strong>会说话的圣诞小精灵</strong><small>吹灭全部 5 根蛋糕蜡烛后，可爱的小精灵男孩会飞出来送出专属祝福</small></div></li>\n      <li data-egg="cinnamoroll"><span>🐶</span><div><strong>玉桂狗小玩偶</strong><small>轻点茶几上围着蓝白条纹围巾的玉桂狗，看它开心扑扇大耳朵</small></div></li>\n      <li data-egg="speaker"><span>📻</span><div><strong>复古黄铜喇叭音响</strong><small>点击茶几上的复古黄铜留声机，看金喇叭随背景音乐欢快律动并飘出金色音符</small></div></li>\n    </ul>`,
   'egg-list 4 new eggs',
 );
 

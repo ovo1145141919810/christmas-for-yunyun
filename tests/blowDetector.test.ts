@@ -59,6 +59,18 @@ describe('computeBlowIntensity', () => {
     expect(score).toBeLessThanOrEqual(1);
   });
 
+  it('detects very gentle mouth blowing at relaxed phone-holding distance (~25cm)', () => {
+    const bins = new Uint8Array(512);
+    const lowStart = Math.floor(120 / binHz);
+    const midEnd = Math.ceil(4200 / binHz);
+    for (let i = lowStart; i <= midEnd; i++) {
+      bins[i] = i < Math.floor(1150 / binHz) ? 18 : 22;
+    }
+    const score = computeBlowIntensity(bins, sampleRate, fftSize, 10);
+    expect(score).toBeGreaterThan(0.2);
+    expect(score).toBeLessThanOrEqual(1);
+  });
+
   it('ignores steady room background or fan hum below calibrated ambient floor', () => {
     const bins = new Uint8Array(512);
     bins.fill(58);

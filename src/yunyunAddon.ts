@@ -797,7 +797,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   const speakerHitbox = createHitboxMesh(THREE, 0.42, 0.48, 0.42, 0.24, {
     type: 'speaker',
     isTableProp: true,
-    label: '📻 点击复古黄铜留声机，播放/切换圣诞歌',
+    label: '📻 点击复古黄铜留声机，看金喇叭律动飘出音符',
   });
   speakerWrap.add(speakerHitbox);
   Pt.interactables.push(speakerHitbox);
@@ -951,6 +951,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   let allCandlesOut = false;
   let fairyAppearProgress = 0;
   let cinnaExcitedTimer = 0;
+  let gramophoneDanceTimer = 0;
   let noteSpawnAccum = 0;
   let nextNoteCursor = 0;
   let blessingIndex = 0;
@@ -1090,6 +1091,30 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     if (btnSpeakerDock) btnSpeakerDock.classList.toggle('active', playing);
     if (speakerLabelEl) {
       speakerLabelEl.textContent = playing ? soundEngine.getCurrentSong().title : '留声机';
+    }
+  };
+
+  const spawnGramophoneNote = (spread = 0.08, speedBoost = 1): void => {
+    const note = musicNotes[nextNoteCursor];
+    nextNoteCursor = (nextNoteCursor + 1) % musicNotes.length;
+    note.age = 0;
+    note.life = 2.2;
+    note.vx = (Math.random() - 0.42) * spread;
+    note.vy = (0.18 + Math.random() * 0.07) * speedBoost;
+    note.vz = (0.08 + Math.random() * 0.05) * speedBoost;
+    note.mesh.position.set(0.06, 0.37, 0.04);
+    note.mesh.visible = true;
+  };
+
+  /** Clicking the 3D gramophone triggers a cheerful animation burst ONLY, never interrupting BGM audio */
+  const animateGramophoneOnly = (): void => {
+    gramophoneDanceTimer = 2.6;
+    rn('speaker');
+    const wp = new THREE.Vector3();
+    speakerWrap.getWorldPosition(wp);
+    Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.34, 0.05)), 28, 0xffd78c, 0.85);
+    for (let i = 0; i < 4; i++) {
+      spawnGramophoneNote(0.24, 1.25);
     }
   };
 
@@ -1239,7 +1264,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     } else if (interact.type === 'cinnamoroll') {
       interactCinnamoroll();
     } else if (interact.type === 'speaker') {
-      toggleGramophone();
+      animateGramophoneOnly();
     }
   };
 
@@ -1367,8 +1392,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     if (!allCandlesOut) {
       if (blowDetector.status === 'listening') {
         const sampled = blowDetector.sample(safeDt, candleFlames.length);
-        activeBlowIntensity = Math.max(activeBlowIntensity, Math.min(1, sampled.intensity * 1.25));
-        if (sampled.intensity > 0.05) {
+        activeBlowIntensity = Math.max(activeBlowIntensity, Math.min(1, sampled.intensity * 1.4));
+        if (sampled.intensity > 0.03) {
           blowProgress = Math.max(blowProgress, sampled.state.progress);
           syncExtinguishedCount(sampled.state.candlesExtinguished);
         }
@@ -1459,27 +1484,31 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
     // 5. Vintage Brass Horn Gramophone spinning vinyl, pulsing horn & floating ♪ ♫
     const musicOn = soundEngine.isMusicPlaying();
-    if (musicOn) {
-      if (gramVinyl) gramVinyl.rotation.y -= safeDt * 1.85;
-      if (gramHorn) {
-        const beat = 1 + Math.sin(elapsed * 7.8) * 0.028;
-        gramHorn.scale.set(beat, beat, beat);
+    if (gramophoneDanceTimer > 0) {
+      gramophoneDanceTimer = Math.max(0, gramophoneDanceTimer - safeDt);
+    }
+    const danceEnv = Math.min(1, gramophoneDanceTimer / 0.65);
+
+    if (musicOn || danceEnv > 0.001) {
+      if (gramVinyl) {
+        gramVinyl.rotation.y -= safeDt * (1.85 + danceEnv * 2.4);
       }
+      if (gramHorn) {
+        const beat =
+          1 +
+          Math.sin(elapsed * (7.8 + danceEnv * 6.5)) * (0.028 + danceEnv * 0.068);
+        gramHorn.scale.set(beat, beat, beat);
+        gramHorn.rotation.z = Math.sin(elapsed * 12.0) * 0.1 * danceEnv;
+      }
+      const spawnInterval = danceEnv > 0.1 ? 0.16 : 0.34;
       noteSpawnAccum += safeDt;
-      if (noteSpawnAccum >= 0.34) {
+      if (noteSpawnAccum >= spawnInterval) {
         noteSpawnAccum = 0;
-        const note = musicNotes[nextNoteCursor];
-        nextNoteCursor = (nextNoteCursor + 1) % musicNotes.length;
-        note.age = 0;
-        note.life = 2.2;
-        note.vx = (Math.random() - 0.4) * 0.08;
-        note.vy = 0.18 + Math.random() * 0.06;
-        note.vz = 0.08 + Math.random() * 0.05;
-        note.mesh.position.set(0.06, 0.37, 0.04);
-        note.mesh.visible = true;
+        spawnGramophoneNote(danceEnv > 0.1 ? 0.18 : 0.08, danceEnv > 0.1 ? 1.18 : 1);
       }
     } else if (gramHorn) {
       gramHorn.scale.setScalar(1);
+      gramHorn.rotation.z = 0;
     }
 
     for (const note of musicNotes) {
