@@ -172,6 +172,31 @@ html = replaceExactOnce(
   'table overview camera Sd',
 );
 
+// Default interactive control menu closed on page entry, while keeping 3D prop interactions,
+// clock, exit-closeup button, and cake/blessing panels 100% accessible even while menu is closed!
+html = replaceExactOnce(
+  html,
+  `function yl(n){ct.cleanMode=n,gp(),Md.hidden=n,wd.classList.toggle("hidden-clock",n||!!ct.detailView||!ct.clockVisible),Td.classList.toggle("hidden",n||!ct.detailView),TS.classList.toggle("hidden-ui",n),Sp.classList.toggle("hidden",!n),n&&jd.classList.add("hidden")}qS.addEventListener("click",()=>yl(!0));Sp.addEventListener("click",()=>yl(!1));(document.documentElement.dataset.wallpaper==="true"||new URLSearchParams(location.search).get("wallpaper")==="1")&&yl(!0);`,
+  `function yl(n){ct.cleanMode=n,gp(),Md.hidden=n,wd.classList.toggle("hidden-clock",!!ct.detailView||!ct.clockVisible),Td.classList.toggle("hidden",!ct.detailView),TS.classList.toggle("hidden-ui",n),Sp.classList.toggle("hidden",!n),n&&jd.classList.add("hidden")}qS.addEventListener("click",()=>yl(!0));Sp.addEventListener("click",()=>yl(!1));yl(!0);`,
+  'default close interactive menu while keeping 3D prop interactions active',
+);
+
+// Keep #table-shelf visible whenever zoomed into a tabletop prop (even when bottom control menu is closed)
+html = replaceExactOnce(
+  html,
+  `G0.hidden=ct.cleanMode||!(n==="table"||R0[n]);`,
+  `G0.hidden=!(n==="table"||R0[n]);`,
+  'keep table-shelf active in close-up views when menu is closed',
+);
+
+// Update bell toast guard so toasts still show gently when interacting with 3D props while menu is closed
+html = replaceExactOnce(
+  html,
+  `case"bell":Pt.solsticeBell.ring(),ge.playWindowBell(),rn("bell"),ct.cleanMode||He("窗边的两只铃铛一低一高地响了。",1600);break;`,
+  `case"bell":Pt.solsticeBell.ring(),ge.playWindowBell(),rn("bell"),He("窗边的两只铃铛一低一高地响了。",1600);break;`,
+  'allow bell toast when menu collapsed',
+);
+
 // 5. Hook tree click to trigger 3D pink bow burst, and default switch branch to delegate custom props
 html = replaceExactOnce(
   html,

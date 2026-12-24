@@ -19,6 +19,7 @@ import {
   type OutdoorWorldApi,
 } from './scene/outdoorWorld';
 import { PinkBowBurst3D } from './scene/treeBowBurst3D';
+import { GyroParallaxController } from './ui/gyroParallax';
 import { shouldShowPortraitHint } from './ui/viewport';
 
 interface ParlourBridge {
@@ -244,6 +245,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   const blowDetector = new MicrophoneBlowDetector();
   const bowBurst = new PinkBowBurst3D(44);
   const doubleTap = new DoubleTapDetector(390, 42);
+  const gyro = new GyroParallaxController();
+  gyro.start();
 
   // Add dedicated gift subtitle under clock
   const clockEl = document.getElementById('wallpaper-clock');
@@ -530,9 +533,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     soundEngine.playBowBurstSfx();
     Pt.spawnMagicBurst(new THREE.Vector3(-1.91, 2.38, -0.45), 84, 0xffa8cc, 2.35);
     rn('tree');
-    if (!ct.cleanMode) {
-      He('🎀 圣诞树嘭地炸开，漫天粉色蝴蝶结落满小屋～', 2600);
-    }
+    He('🎀 圣诞树嘭地炸开，漫天粉色蝴蝶结落满小屋～', 2600);
   };
   window.__YUNYUN_TREE_BURST__ = triggerTreePinkBurst;
 
@@ -965,7 +966,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     updateCandlePanelUI();
     if (extinguishedCount >= candleFlames.length && !allCandlesOut) {
       void triggerFairyEntrance();
-    } else if (newlyBlownIndex >= 0 && !ct.cleanMode) {
+    } else if (newlyBlownIndex >= 0) {
       const prompt = GIFT_CONFIG.candleBlowPrompts[newlyBlownIndex];
       if (prompt) He(prompt, 1800);
     }
@@ -996,9 +997,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     soundEngine.playCuteChime(86);
     Ai('cake');
     void requestMicListening(true);
-    if (!ct.cleanMode) {
-      He('🕯️ 5 根许愿蜡烛重新点亮啦，再吹一次许个新愿望吧！', 2200);
-    }
+    He('🕯️ 5 根许愿蜡烛重新点亮啦，再吹一次许个新愿望吧！', 2200);
   };
 
   const interactCinnamoroll = (): void => {
@@ -1010,9 +1009,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.2, 0.04)), 30, 0x9ce2ff, 0.88);
     Pt.spawnMagicBurst(wp, 16, 0xffb3d1, 0.65);
     rn('cinnamoroll');
-    if (!ct.cleanMode) {
-      He('🐶 玉桂狗开心得扑扇着大耳朵，向 Yunyun 挥挥小手～', 2200);
-    }
+    He('🐶 玉桂狗开心得扑扇着大耳朵，向 Yunyun 挥挥小手～', 2200);
   };
 
   const btnSpeakerDock = document.getElementById('btn-yunyun-speaker');
@@ -1040,10 +1037,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     if (playing) {
       const song = soundEngine.getCurrentSong();
       Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.34, 0.05)), 24, 0xffd78c, 0.82);
-      if (!ct.cleanMode) {
-        He(`📻 复古留声机响起：《${song.title}》（${song.subtitle}）`, 2600);
-      }
-    } else if (!ct.cleanMode) {
+      He(`📻 复古留声机响起：《${song.title}》（${song.subtitle}）`, 2600);
+    } else {
       He('📻 留声机轻轻停下了黑胶唱盘', 1800);
     }
   };
@@ -1060,9 +1055,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     const wp = new THREE.Vector3();
     speakerWrap.getWorldPosition(wp);
     Pt.spawnMagicBurst(wp.add(new THREE.Vector3(0, 0.34, 0.05)), 20, 0xffd78c, 0.78);
-    if (!ct.cleanMode) {
-      He(`🎵 切歌成功：《${song.title}》（${song.subtitle}）`, 2400);
-    }
+    He(`🎵 切歌成功：《${song.title}》（${song.subtitle}）`, 2400);
   };
 
   // Wire UI buttons
@@ -1149,9 +1142,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       if (blowDetector.status === 'idle') {
         void requestMicListening(true);
       }
-      if (!ct.cleanMode) {
-        He('🎂 凑近草莓许愿蛋糕啦！对着手机轻轻吹气，或点蛋糕吹灭蜡烛许愿～', 2600);
-      }
+      He('🎂 凑近草莓许愿蛋糕啦！对着手机轻轻吹气，或点蛋糕吹灭蜡烛许愿～', 2600);
     }
   });
   btnSpeakerDock?.addEventListener('click', toggleGramophone);
@@ -1212,9 +1203,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         if (blowDetector.status === 'idle') {
           void requestMicListening(true);
         }
-        if (!ct.cleanMode) {
-          He('🎂 凑近草莓许愿蛋糕！对着手机轻轻吹气，把 5 根蜡烛都吹灭收获祝福吧～', 2800);
-        }
+        He('🎂 凑近草莓许愿蛋糕！对着手机轻轻吹气，把 5 根蜡烛都吹灭收获祝福吧～', 2800);
       }
     } else if (interact.type === 'fairy') {
       soundEngine.unlock();
@@ -1259,24 +1248,33 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       }
     }
 
+    // Subtle mobile gyroscope parallax (drives native camera parallax smoothly both indoors & outdoors!)
+    if (gyro.isActive()) {
+      const gTilt = gyro.step(safeDt);
+      ct.pointerNDC.x = gTilt.x;
+      ct.pointerNDC.y = gTilt.y;
+      if (!ct.detailView && !outdoorActive) {
+        ct.targetYaw = THREE.MathUtils.clamp(gTilt.x * 0.075, -0.1, 0.1);
+        ct.targetPitch = THREE.MathUtils.clamp(gTilt.y * 0.045, -0.06, 0.06);
+      }
+    }
+
     // Outdoor Aurora Winter World update path (indoor meshes hidden -> blazing 60fps!)
     if (outdoorActive) {
       outdoorWorld.update(elapsed, safeDt, camera, ct.pointerNDC, ct.orbitYaw, ct.orbitPitch);
       return;
     }
 
-    // Sync cake & fairy overlay visibility with active detailView & cleanMode
+    // Sync cake & fairy overlay visibility with active detailView (works even while bottom menu is closed!)
     if (prevDetailView === 'cake' && ct.detailView !== 'cake' && blowDetector.status === 'listening') {
       blowDetector.stop();
       updateMicUI();
     }
     prevDetailView = ct.detailView ?? null;
 
-    const showCakePanel = !ct.cleanMode && ct.detailView === 'cake' && !allCandlesOut;
+    const showCakePanel = ct.detailView === 'cake' && !allCandlesOut;
     cakePanel.classList.toggle('hidden', !showCakePanel);
-    if (ct.cleanMode) {
-      fairyPanel.classList.add('hidden');
-    } else if (allCandlesOut && (ct.detailView === 'fairy' || ct.detailView === 'cake')) {
+    if (allCandlesOut && (ct.detailView === 'fairy' || ct.detailView === 'cake')) {
       fairyPanel.classList.remove('hidden');
     } else if (ct.detailView !== 'fairy' && ct.detailView !== 'cake') {
       fairyPanel.classList.add('hidden');
@@ -1499,10 +1497,15 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   soundEngine.startSpeakerMusic();
   syncSpeakerDockUI();
 
-  const unlockEvents = ['pointerdown', 'touchstart', 'click', 'keydown'] as const;
-  const onFirstGestureUnlock = (): void => {
+  const unlockEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'] as const;
+  let gyroPermTried = false;
+  const onFirstGestureUnlock = (ev: Event): void => {
     soundEngine.unlock();
-    if (soundEngine.isAudioUnlocked()) {
+    if (!gyroPermTried && (ev.type === 'click' || ev.type === 'touchend')) {
+      gyroPermTried = true;
+      void gyro.requestPermissionOnGesture();
+    }
+    if (soundEngine.isAudioUnlocked() && gyroPermTried) {
       for (const evt of unlockEvents) {
         window.removeEventListener(evt, onFirstGestureUnlock, true);
       }
