@@ -159,6 +159,7 @@ export class ChristmasSoundEngine {
   private playlist: SongEntry[] = getPlaylist();
   private songIndex = 0;
   private musicPlaying = false;
+  private musicDucked = false;
   private noteIndex = 0;
   private seqTimer: number | null = null;
   private mp3Audio: HTMLAudioElement | null = null;
@@ -173,15 +174,8 @@ export class ChristmasSoundEngine {
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
-    // Allow Web Audio to play cleanly even if an iPhone hardware silent switch is toggled on (iOS 17+)
-    try {
-      const nav = navigator as unknown as { audioSession?: { type: string } };
-      if (nav.audioSession && nav.audioSession.type !== 'playback') {
-        nav.audioSession.type = 'playback';
-      }
-    } catch {
-      // Ignore on browsers without navigator.audioSession
-    }
+    // NOTE: Never set navigator.audioSession.type = 'playback' on iOS!
+    // 'playback' disables iOS microphone capture (getUserMedia); leave Safari at default 'auto'.
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -201,6 +195,14 @@ export class ChristmasSoundEngine {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  /** Softly ducks music volume while microphone is listening for candle blowing */
+  setMusicDuck(ducked: boolean): void {
+    this.musicDucked = ducked;
+    if (this.mp3Audio) {
+      this.mp3Audio.volume = ducked ? 0.18 : 0.7;
+    }
   }
 
   unlock(): void {
@@ -334,8 +336,8 @@ export class ChristmasSoundEngine {
     const beatSec = 60 / score.bpm;
     const dur = step.beats * beatSec;
 
-    // Duck music slightly while fairy speaks
-    const gainScale = this.fairySpeaking ? 0.22 : 1.0;
+    // Duck music slightly while fairy speaks or user is blowing cake candles into the mic
+    const gainScale = this.fairySpeaking || this.musicDucked ? 0.22 : 1.0;
     if (step.midi > 0) {
       this.playWarmCelesta(midiToFreq(step.midi), dur * 1.15, 0.16 * gainScale);
     }

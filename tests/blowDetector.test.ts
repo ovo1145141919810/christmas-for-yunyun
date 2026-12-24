@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { advanceBlowProgress, computeBlowIntensity } from '../src/audio/blowDetector';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  MicrophoneBlowDetector,
+  advanceBlowProgress,
+  computeBlowIntensity,
+} from '../src/audio/blowDetector';
 
 describe('computeBlowIntensity', () => {
   const sampleRate = 48000;
@@ -66,5 +70,55 @@ describe('advanceBlowProgress', () => {
     const after = advanceBlowProgress(0.5, 0, 0.1, 5);
     expect(after.progress).toBeLessThan(0.5);
     expect(after.completed).toBe(false);
+  });
+});
+
+describe('MicrophoneBlowDetector iOS fallback & retry resilience', () => {
+  it('falls back to plain { audio: true } if strict audio constraints fail', async () => {
+    const mockStop = vi.fn();
+    const mockStream = { getTracks: () => [{ stop: mockStop }] } as unknown as MediaStream;
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Overconstrained'), { name: 'OverconstrainedError' }))
+      .mockResolvedValueOnce(mockStream);
+
+    const mockAnalyser = {
+      fftSize: 1024,
+      smoothingTimeConstant: 0.42,
+      frequencyBinCount: 512,
+      getByteFrequencyData: vi.fn(),
+    };
+    class MockAudioContext {
+      state = 'running';
+      sampleRate = 48000;
+      resume = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+      createMediaStreamSource = vi.fn().mockReturnValue({ connect: vi.fn() });
+      createAnalyser = vi.fn().mockReturnValue(mockAnalyser);
+    }
+
+    const origWindow = globalThis.window;
+    const origNav = globalThis.navigator;
+    Object.defineProperty(globalThis, 'window', {
+      value: { AudioContext: MockAudioContext, setTimeout: globalThis.setTimeout },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { mediaDevices: { getUserMedia } },
+      configurable: true,
+    });
+
+    try {
+      const detector = new MicrophoneBlowDetector();
+      const status = await detector.start();
+      expect(status).toBe('listening');
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(getUserMedia).toHaveBeenNthCalledWith(2, { audio: true });
+      detector.stop();
+      expect(mockStop).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
+      Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
+    }
   });
 });

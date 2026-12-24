@@ -269,37 +269,21 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     clockEl.appendChild(badge);
   }
 
-  // Mount overlays, portrait guide, starry world veil, long-press ring & non-blocking audio/gyro pills
+  // Mount overlays, portrait guide, starry world veil, long-press ring & 1-tap seamless gift entrance
   const overlayHost = document.createElement('div');
   overlayHost.innerHTML = `
     <div id="yunyun-world-veil" aria-hidden="true"></div>
     <div id="yunyun-longpress-ring" aria-hidden="true"></div>
-    <button id="yunyun-audio-hint" class="hidden" type="button" title="开启圣诞留声机音乐">🎵 轻点开启圣诞音乐</button>
-    <button id="yunyun-ios-gyro-pill" class="hidden" type="button" title="开启手机陀螺仪视角">🧭 体感视角</button>
+
+    <div id="yunyun-enter-veil" class="hidden" role="dialog" aria-modal="true" aria-label="开启圣诞小屋">
+      <div class="yunyun-enter-card">
+        <div class="yunyun-enter-badge">🎀 ${GIFT_CONFIG.pageTitle}</div>
+        <button id="btn-yunyun-enter" class="yunyun-enter-btn" type="button">✨ 点击进入圣诞夜</button>
+      </div>
+    </div>
 
     <div id="yunyun-wish-banner" role="status" aria-live="polite">
       ✨ 愿望成真 · 专属圣诞祝福送给 ${GIFT_CONFIG.recipientName} ✨
-    </div>
-
-    <div id="yunyun-cake-panel" class="yunyun-panel hidden" role="dialog" aria-label="许愿吹蜡烛">
-      <div class="yunyun-panel-head">
-        <span>🎂 草莓许愿蛋糕</span>
-        <span id="yunyun-candle-count">剩余 5 根蜡烛</span>
-      </div>
-      <div id="yunyun-mic-live" class="yunyun-mic-live">
-        <span id="yunyun-mic-dot" class="yunyun-mic-dot idle"></span>
-        <span id="yunyun-mic-label">准备开启麦克风，对着手机轻吹即可吹灭蜡烛</span>
-      </div>
-      <div id="yunyun-blow-hint" class="yunyun-panel-sub">
-        对着手机轻轻吹气，或直接点击蛋糕 / 长按下方按钮吹灭 5 根蜡烛，解锁专属圣诞祝福～
-      </div>
-      <div class="yunyun-meter-track">
-        <div id="yunyun-blow-fill" class="yunyun-meter-fill"></div>
-      </div>
-      <div class="yunyun-btn-row">
-        <button id="btn-yunyun-mic" class="yunyun-chip" type="button">🎤 开启麦克风吹气</button>
-        <button id="btn-yunyun-manual-blow" class="yunyun-chip pink" type="button">💨 长按/轻点吹灭</button>
-      </div>
     </div>
 
     <div id="yunyun-fairy-panel" class="yunyun-panel hidden" role="status" aria-live="polite">
@@ -326,18 +310,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   const worldVeil = document.getElementById('yunyun-world-veil')!;
   const longPressRing = document.getElementById('yunyun-longpress-ring')!;
-  const audioHintPill = document.getElementById('yunyun-audio-hint') as HTMLButtonElement;
-  const iosGyroPill = document.getElementById('yunyun-ios-gyro-pill') as HTMLButtonElement;
+  const enterVeil = document.getElementById('yunyun-enter-veil')!;
+  const btnEnter = document.getElementById('btn-yunyun-enter') as HTMLButtonElement;
+  let dismissEntranceAndActivate: () => void = () => {};
 
   const wishBanner = document.getElementById('yunyun-wish-banner')!;
-  const cakePanel = document.getElementById('yunyun-cake-panel')!;
-  const candleCountEl = document.getElementById('yunyun-candle-count')!;
-  const micDotEl = document.getElementById('yunyun-mic-dot')!;
-  const micLabelEl = document.getElementById('yunyun-mic-label')!;
-  const blowHintEl = document.getElementById('yunyun-blow-hint')!;
-  const blowFillEl = document.getElementById('yunyun-blow-fill')!;
-  const btnMic = document.getElementById('btn-yunyun-mic') as HTMLButtonElement;
-  const btnManualBlow = document.getElementById('btn-yunyun-manual-blow') as HTMLButtonElement;
 
   const fairyPanel = document.getElementById('yunyun-fairy-panel')!;
   const fairyStatusEl = document.getElementById('yunyun-fairy-status')!;
@@ -357,6 +334,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   btnDismissPortrait.addEventListener('click', () => {
     portraitDismissed = true;
     updatePortraitOverlay();
+    dismissEntranceAndActivate();
   });
   window.addEventListener('resize', updatePortraitOverlay);
   window.addEventListener('orientationchange', updatePortraitOverlay);
@@ -436,15 +414,12 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         if (burstPool) burstPool.group.visible = false;
         outdoorWorld.setActive(true);
         fireAudio.setOutdoorMode(true);
-        cakePanel.classList.add('hidden');
         fairyPanel.classList.add('hidden');
         document.getElementById('toast')?.classList.add('hidden');
         document.getElementById('hover-tip')?.classList.add('hidden');
         if (controlDock) controlDock.style.display = 'none';
         if (restoreMenuBtn) restoreMenuBtn.style.display = 'none';
         if (wallPalette) wallPalette.style.display = 'none';
-        audioHintPill.style.display = 'none';
-        iosGyroPill.style.display = 'none';
         ge?.playBellJingle?.();
         rn('window');
       } else {
@@ -466,8 +441,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         if (controlDock) controlDock.style.display = '';
         if (restoreMenuBtn) restoreMenuBtn.style.display = '';
         if (wallPalette) wallPalette.style.display = '';
-        audioHintPill.style.display = '';
-        iosGyroPill.style.display = '';
         ge?.playSparkleChime?.(true);
         He('🏠 回到温暖的圣诞小屋啦～', 2000);
       }
@@ -975,7 +948,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   // =========================================================================
   let blowProgress = 0;
   let blowWind = 0;
-  let manualBlowing = false;
   let allCandlesOut = false;
   let fairyAppearProgress = 0;
   let cinnaExcitedTimer = 0;
@@ -989,41 +961,18 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   let fpsTimeAccum = 0;
   let perfTier = 0; // 0 = default, 1 = dpr 1.0, 2 = dpr 0.85 + bloom off
 
-  const updateMicUI = (): void => {
-    const st = blowDetector.status;
-    if (st === 'listening') {
-      micDotEl.classList.remove('idle');
-      micLabelEl.textContent = '麦克风聆听中 · 对着手机轻轻吹气吧！';
-      btnMic.textContent = '🎤 关闭麦克风';
-    } else if (st === 'denied') {
-      micDotEl.classList.add('idle');
-      micLabelEl.textContent = '未开启麦克风权限 · 可点蛋糕或下方按钮吹灭';
-      btnMic.textContent = '🎤 重试麦克风';
-    } else if (st === 'unsupported') {
-      micDotEl.classList.add('idle');
-      micLabelEl.textContent = '当前环境未启用麦克风 · 直接点蛋糕或按钮吹灭';
-      btnMic.textContent = '🎤 需 HTTPS 麦克风';
-    } else {
-      micDotEl.classList.add('idle');
-      micLabelEl.textContent = '点击左侧开启麦克风吹气，或直接轻点吹灭蜡烛';
-      btnMic.textContent = '🎤 开启麦克风吹气';
-    }
-  };
-
-  const requestMicListening = async (silentIfFailed = false): Promise<void> => {
+  /**
+   * Starts microphone breath listening synchronously inside a real `click` gesture
+   * so iOS Safari reliably displays the native Microphone permission prompt!
+   */
+  const startCakeMicFromClick = (): void => {
     if (allCandlesOut || blowDetector.status === 'listening') return;
-    if (!silentIfFailed) {
-      btnMic.textContent = '🎤 正在请求权限…';
-    }
-    const status = await blowDetector.start();
-    updateMicUI();
-    if (status === 'listening') {
-      blowHintEl.textContent = '麦克风已就绪！对着手机底部麦克风轻轻吹一口气，看烛火摇曳熄灭～';
-    } else if (status === 'denied') {
-      blowHintEl.textContent = '未开启麦克风也没关系，直接点击蛋糕或长按「长按/轻点吹灭」即可吹灭蜡烛～';
-    } else if (status === 'unsupported') {
-      blowHintEl.textContent = '当前环境不支持麦克风，直接点击蛋糕或右侧按钮即可吹灭蜡烛许愿～';
-    }
+    soundEngine.setMusicDuck(true);
+    void blowDetector.start().then((status) => {
+      if (status !== 'listening') {
+        soundEngine.setMusicDuck(false);
+      }
+    });
   };
 
   const showWishBanner = (): void => {
@@ -1042,19 +991,12 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     fairyStatusEl.textContent = `${blessingIndex + 1} / ${list.length} ✨`;
   };
 
-  const updateCandlePanelUI = (): void => {
-    const litCount = candleFlames.filter((c) => c.lit).length;
-    candleCountEl.textContent = litCount > 0 ? `剩余 ${litCount} 根蜡烛` : '全部吹灭啦 ✨';
-    blowFillEl.style.width = `${Math.round(blowProgress * 100)}%`;
-  };
-
   const triggerFairyEntrance = async (): Promise<void> => {
     allCandlesOut = true;
-    cakePanel.classList.add('hidden');
+    soundEngine.setMusicDuck(false);
     // Defer hardware mic teardown out of this animation frame so WASAPI/CoreAudio never stalls!
     window.setTimeout(() => {
       blowDetector.stop();
-      updateMicUI();
     }, 240);
 
     await ensureElfLoaded();
@@ -1086,22 +1028,16 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   };
 
   const syncExtinguishedCount = (extinguishedCount: number): void => {
-    let newlyBlownIndex = -1;
     for (let i = 0; i < candleFlames.length; i++) {
       const shouldBeLit = i >= extinguishedCount;
       if (candleFlames[i].lit && !shouldBeLit) {
         candleFlames[i].lit = false;
         candleFlames[i].smokeTimer = 2.6;
         soundEngine.playPuffSfx();
-        newlyBlownIndex = i;
       }
     }
-    updateCandlePanelUI();
     if (extinguishedCount >= candleFlames.length && !allCandlesOut) {
       void triggerFairyEntrance();
-    } else if (newlyBlownIndex >= 0) {
-      const prompt = GIFT_CONFIG.candleBlowPrompts[newlyBlownIndex];
-      if (prompt) He(prompt, 1800);
     }
   };
 
@@ -1125,12 +1061,9 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       c.smokeTimer = 0;
       c.smokeMat.opacity = 0;
     }
-    updateCandlePanelUI();
-    updateMicUI();
     soundEngine.playCuteChime(86);
     Ai('cake');
-    void requestMicListening(true);
-    He('🕯️ 5 根许愿蜡烛重新点亮啦，再吹一次许个新愿望吧！', 2200);
+    startCakeMicFromClick();
   };
 
   const interactCinnamoroll = (): void => {
@@ -1191,19 +1124,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     He(`🎵 切歌成功：《${song.title}》（${song.subtitle}）`, 2400);
   };
 
-  // Wire UI buttons
-  btnMic.addEventListener('click', async () => {
-    soundEngine.unlock();
-    void ensureElfLoaded();
-    if (blowDetector.status === 'listening') {
-      blowDetector.stop();
-      updateMicUI();
-      blowHintEl.textContent = '已暂停麦克风，随时可以重新开启，或直接点蛋糕/按钮吹灭～';
-      return;
-    }
-    await requestMicListening(false);
-  });
-
+  // Backup tap-puff when already zoomed onto cake (works smoothly even if user declines mic)
   let lastManualPuffAt = 0;
   const triggerManualPuff = (): void => {
     const now = performance.now();
@@ -1219,17 +1140,17 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       syncExtinguishedCount(next.candlesExtinguished);
     }
   };
-  const startManualBlow = (): void => {
-    manualBlowing = true;
-    triggerManualPuff();
-  };
-  const stopManualBlow = (): void => {
-    manualBlowing = false;
-  };
-  btnManualBlow.addEventListener('pointerdown', startManualBlow);
-  btnManualBlow.addEventListener('click', triggerManualPuff);
-  window.addEventListener('pointerup', stopManualBlow);
-  window.addEventListener('pointercancel', stopManualBlow);
+
+  // CRITICAL FOR iOS SAFARI: Request microphone permission synchronously inside a REAL `click`
+  // event on canvasWrap whenever clicking the strawberry cake (pointerup is NOT trusted on iOS!)
+  canvasWrap.addEventListener('click', (ev) => {
+    if (outdoorActive || snowletterCinema.isPlaying() || allCandlesOut) return;
+    const hit = Hd(ev.clientX, ev.clientY);
+    const type = hit?.object?.userData?.interact?.type as string | undefined;
+    if (type === 'cake' || ct.detailView === 'cake') {
+      startCakeMicFromClick();
+    }
+  });
 
   btnNextBlessing.addEventListener('click', () => {
     soundEngine.unlock();
@@ -1272,10 +1193,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       fairyPanel.classList.remove('hidden');
     } else {
       Ai('cake');
-      if (blowDetector.status === 'idle') {
-        void requestMicListening(true);
-      }
-      He('🎂 凑近草莓许愿蛋糕啦！对着手机轻轻吹气，或点蛋糕吹灭蜡烛许愿～', 2600);
+      startCakeMicFromClick();
     }
   });
   btnSpeakerDock?.addEventListener('click', toggleGramophone);
@@ -1288,32 +1206,14 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }
   });
 
-  document.getElementById('table-shelf')?.addEventListener('click', (ev) => {
-    const btn = (ev.target as HTMLElement | null)?.closest('button[data-view]') as HTMLElement | null;
-    if (!btn) return;
-    const view = btn.dataset.view;
-    if (view === 'cinnamoroll') {
-      interactCinnamoroll();
-    } else if (view === 'speaker') {
-      if (!soundEngine.isMusicPlaying()) toggleGramophone();
-    } else if (view === 'cake') {
-      if (allCandlesOut) {
-        fairyPanel.classList.remove('hidden');
-      } else if (blowDetector.status === 'idle') {
-        void requestMicListening(true);
-      }
-    }
-  });
-
-  // Track previous detailView so clicking cake while ALREADY zoomed in blows a candle puff,
-  // and leaving cake view cleanly releases the microphone!
+  // Track previous detailView so clicking cake while ALREADY zoomed in puffs a candle as fallback,
+  // and leaving cake view cleanly releases the microphone & restores music volume!
   let prevDetailView: string | null = null;
 
   // Custom 3D raycast click dispatch
   window.__YUNYUN_CLICK__ = (interact) => {
     if (!interact) return;
     if (interact.type === 'cabin_return') {
-      // Single-tapping cabin stays silent outdoors (no prompt box); double-tap returns indoors cleanly
       return;
     }
     if (interact.type === 'cake') {
@@ -1323,13 +1223,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         Ai('fairy');
         fairyPanel.classList.remove('hidden');
       } else if (prevDetailView === 'cake') {
-        // Already zoomed onto cake: direct tap/click on cake blows a crisp puff of wind!
+        // Already zoomed onto cake: direct tap puffs a candle cleanly (backup if mic denied/unavailable)
         triggerManualPuff();
-      } else {
-        if (blowDetector.status === 'idle') {
-          void requestMicListening(true);
-        }
-        He('🎂 凑近草莓许愿蛋糕！对着手机轻轻吹气，把 5 根蜡烛都吹灭收获祝福吧～', 2800);
       }
     } else if (interact.type === 'fairy') {
       soundEngine.unlock();
@@ -1411,15 +1306,15 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       return;
     }
 
-    // Sync cake & fairy overlay visibility with active detailView (works even while bottom menu is closed!)
-    if (prevDetailView === 'cake' && ct.detailView !== 'cake' && blowDetector.status === 'listening') {
-      blowDetector.stop();
-      updateMicUI();
+    // Sync fairy overlay visibility & cleanly release mic + restore music when leaving cake view
+    if (prevDetailView === 'cake' && ct.detailView !== 'cake') {
+      soundEngine.setMusicDuck(false);
+      if (blowDetector.status === 'listening') {
+        blowDetector.stop();
+      }
     }
     prevDetailView = ct.detailView ?? null;
 
-    const showCakePanel = ct.detailView === 'cake' && !allCandlesOut;
-    cakePanel.classList.toggle('hidden', !showCakePanel);
     if (allCandlesOut && (ct.detailView === 'fairy' || ct.detailView === 'cake')) {
       fairyPanel.classList.remove('hidden');
     } else if (ct.detailView !== 'fairy' && ct.detailView !== 'cake') {
@@ -1463,7 +1358,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       }
     }
 
-    // 2. Cake candle blowing & GLSL flames + smoke
+    // 2. Cake candle blowing & GLSL flames + smoke (pure 3D, zero prompt box!)
     let activeBlowIntensity = 0;
     if (!allCandlesOut) {
       if (blowDetector.status === 'listening') {
@@ -1473,17 +1368,9 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
           blowProgress = Math.max(blowProgress, sampled.state.progress);
           syncExtinguishedCount(sampled.state.candlesExtinguished);
         }
-      }
-      if (manualBlowing) {
-        activeBlowIntensity = Math.max(activeBlowIntensity, 0.92);
-        const next = advanceBlowProgress(blowProgress, 0.92, safeDt, candleFlames.length);
-        blowProgress = next.progress;
-        blowDetector.syncProgress(blowProgress);
-        syncExtinguishedCount(next.candlesExtinguished);
-      } else if (blowDetector.status !== 'listening' && blowProgress > 0 && !allCandlesOut) {
+      } else if (blowProgress > 0) {
         const next = advanceBlowProgress(blowProgress, 0, safeDt, candleFlames.length);
         blowProgress = next.progress;
-        updateCandlePanelUI();
       }
     }
 
@@ -1634,6 +1521,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       gyroActive: gyro.isActive(),
       gyroListening: gyro.isListening(),
       gyroPermission: gyro.getPermissionState(),
+      micStatus: blowDetector.status,
       orbitYaw: ct.orbitYaw,
       orbitPitch: ct.orbitPitch,
       fireAudioEnabled: fireAudio.isEnabled(),
@@ -1651,90 +1539,81 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }),
   };
 
-  updateCandlePanelUI();
-  updateMicUI();
-
-  // Autoplay vintage brass gramophone Christmas music on page entry!
-  // Plays immediately where allowed; on iOS Safari / WeChat (which block unmuted audio before first touch),
-  // shows a minimal floating pill that unlocks BOTH music & iOS gyroscope immediately on the very first touch!
+  // Autoplay vintage brass gramophone Christmas music & gyroscope on page entry!
+  // On browsers where autoplay & gyro are allowed immediately, enter straight into the room;
+  // on iOS Safari / Android Chrome / WeChat (which block sound and/or motion sensors until a click),
+  // display a sleek 1-tap translucent gift entrance over the live 3D scene so ONE tap launches
+  // BOTH music and gyroscope simultaneously before entering the completely clean room!
   soundEngine.startSpeakerMusic();
   syncSpeakerDockUI();
 
-  const syncFloatingUnlockPills = (): void => {
-    const audioBlocked = soundEngine.isMusicPlaying() && !soundEngine.isAudioUnlocked();
-    const iosGyroNeeded = needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed';
-    if (audioBlocked) {
-      audioHintPill.textContent = iosGyroNeeded ? '🎵 轻点开启音乐与体感' : '🎵 轻点开启圣诞音乐';
-      audioHintPill.classList.remove('hidden');
-      iosGyroPill.classList.add('hidden');
-    } else {
-      audioHintPill.classList.add('hidden');
-      iosGyroPill.classList.toggle('hidden', !iosGyroNeeded);
+  let entranceDismissed = false;
+  dismissEntranceAndActivate = (): void => {
+    if (entranceDismissed) return;
+    entranceDismissed = true;
+    soundEngine.unlock();
+    if (!soundEngine.isMusicPlaying()) {
+      soundEngine.startSpeakerMusic();
+      syncSpeakerDockUI();
     }
+    if (needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed') {
+      void gyro.requestPermissionOnClick();
+    }
+    enterVeil.classList.add('fade-out');
+    window.setTimeout(() => {
+      enterVeil.classList.add('hidden');
+      enterVeil.classList.remove('fade-out');
+    }, 380);
   };
 
-  // Give desktop browsers a brief tick to transition AudioContext to 'running' before showing any unlock pill
-  window.setTimeout(syncFloatingUnlockPills, 360);
+  enterVeil.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    dismissEntranceAndActivate();
+  });
+  btnEnter.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    dismissEntranceAndActivate();
+  });
 
-  // Audio unlocks immediately on any first touch/tap/click
+  // Check after brief AudioContext resume tick whether the browser blocked autoplay or needs iOS gyro gesture
+  window.setTimeout(() => {
+    if (entranceDismissed) return;
+    const audioBlocked = soundEngine.isMusicPlaying() && !soundEngine.isAudioUnlocked();
+    const iosGyroNeeded = needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed';
+    if (audioBlocked || iosGyroNeeded) {
+      enterVeil.classList.remove('hidden');
+    } else {
+      entranceDismissed = true;
+    }
+  }, 160);
+
+  // Silent fallback listeners in case user interacts before gate or after gate
   const audioUnlockEvents = ['touchstart', 'pointerdown', 'touchend', 'click', 'keydown'] as const;
   const onAudioUnlock = (): void => {
     soundEngine.unlock();
-    window.setTimeout(() => {
-      syncFloatingUnlockPills();
-      if (soundEngine.isAudioUnlocked()) {
-        for (const evt of audioUnlockEvents) {
-          window.removeEventListener(evt, onAudioUnlock, true);
-        }
+    if (soundEngine.isAudioUnlocked()) {
+      for (const evt of audioUnlockEvents) {
+        window.removeEventListener(evt, onAudioUnlock, true);
       }
-    }, 60);
+    }
   };
   for (const evt of audioUnlockEvents) {
     window.addEventListener(evt, onAudioUnlock, { capture: true, passive: true });
   }
 
-  audioHintPill.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    soundEngine.unlock();
-    if (needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed') {
-      void gyro.requestPermissionOnClick().then(() => syncFloatingUnlockPills());
-    } else {
-      window.setTimeout(syncFloatingUnlockPills, 60);
-    }
-  });
-
-  // iOS Safari 13+ requires DeviceOrientationEvent.requestPermission() synchronously inside a real `click`
-  const requestIosGyroFromClick = (ev: Event): void => {
-    if (ev.target === iosGyroPill || ev.target === audioHintPill) return;
-    if (!needsIosMotionPermission()) return;
-    if (gyro.isListening() || gyro.getPermissionState() === 'denied') {
-      syncFloatingUnlockPills();
-      window.removeEventListener('click', requestIosGyroFromClick, true);
-      canvasWrap.removeEventListener('click', requestIosGyroFromClick);
-      return;
-    }
-    void gyro.requestPermissionOnClick().then((granted) => {
-      syncFloatingUnlockPills();
-      if (granted || gyro.getPermissionState() === 'denied') {
-        window.removeEventListener('click', requestIosGyroFromClick, true);
-        canvasWrap.removeEventListener('click', requestIosGyroFromClick);
-      }
-    });
-  };
-
   if (needsIosMotionPermission()) {
-    window.addEventListener('click', requestIosGyroFromClick, { capture: true });
-    canvasWrap.addEventListener('click', requestIosGyroFromClick);
-    iosGyroPill.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      soundEngine.unlock();
+    const retryIosGyroOnClick = (): void => {
+      if (gyro.isListening() || gyro.getPermissionState() === 'denied') {
+        window.removeEventListener('click', retryIosGyroOnClick, true);
+        return;
+      }
       void gyro.requestPermissionOnClick().then((granted) => {
-        syncFloatingUnlockPills();
-        if (granted) {
-          He('🧭 已开启手机体感视角，轻轻转动手机试试看吧～', 2200);
+        if (granted || gyro.getPermissionState() === 'denied') {
+          window.removeEventListener('click', retryIosGyroOnClick, true);
         }
       });
-    });
+    };
+    window.addEventListener('click', retryIosGyroOnClick, { capture: true });
   }
 }
 

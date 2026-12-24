@@ -1,10 +1,9 @@
 export type BlowDetectorStatus = 'idle' | 'listening' | 'denied' | 'unsupported' | 'completed';
 
 /**
- * Pure spectral blow detector calibrated for real mobile & laptop microphones:
- * distinguishes genuine close-range mouth blowing ("呼——", strong broadband
- * diaphragm wind turbulence in 80Hz - 1150Hz) from silence, steady room/fan noise,
- * background speakers, or narrow tonal speech/whistles.
+ * Pure spectral blow detector calibrated for real mobile (iPhone/Android) & laptop microphones:
+ * distinguishes genuine close-range mouth blowing ("呼——", broadband diaphragm wind turbulence
+ * & air rush across 80Hz - 3400Hz) from silence, steady room/fan noise, or narrow tonal speech/whistles.
  * Returns normalized blow intensity in [0, 1].
  */
 export function computeBlowIntensity(
@@ -34,7 +33,7 @@ export function computeBlowIntensity(
     const v = Math.max(0, freqBins[i] - floorOffset);
     lowSum += v;
     lowCount += 1;
-    if (v >= 28) lowActive += 1;
+    if (v >= 22) lowActive += 1;
     if (v > lowMax) lowMax = v;
   }
 
@@ -46,7 +45,7 @@ export function computeBlowIntensity(
     const v = Math.max(0, freqBins[i] - floorOffset);
     midSum += v;
     midCount += 1;
-    if (v > 26) midActive += 1;
+    if (v > 20) midActive += 1;
     if (v > midMax) midMax = v;
   }
 
@@ -59,28 +58,28 @@ export function computeBlowIntensity(
   const lowFlatness = lowMax > 0 ? lowMean / lowMax : 0;
   const midFlatness = midMax > 0 ? midMean / midMax : 0;
 
-  // Real mouth blowing hits the mic capsule diaphragm with strong low-mid wind energy
+  // Real mouth blowing hits the mic capsule diaphragm with broad low-mid wind energy
   const isWindBreath =
-    lowMean >= 34 &&
-    lowSpread >= 0.36 &&
-    lowFlatness >= 0.3 &&
-    lowMean >= midMean * 0.58;
+    lowMean >= 26 &&
+    lowSpread >= 0.32 &&
+    lowFlatness >= 0.28 &&
+    lowMean >= midMean * 0.52;
 
-  // High-pass phone mics still carry broad air rush across both low & mid bands
+  // High-pass phone mics (e.g. iPhone Safari) carry broad air rush across both low & mid bands
   const isAirRushBreath =
-    lowMean >= 22 &&
-    midMean >= 36 &&
-    lowSpread >= 0.28 &&
-    midSpread >= 0.42 &&
-    midFlatness >= 0.32;
+    lowMean >= 16 &&
+    midMean >= 28 &&
+    lowSpread >= 0.24 &&
+    midSpread >= 0.36 &&
+    midFlatness >= 0.28;
 
   if (!isWindBreath && !isAirRushBreath) {
     return 0;
   }
 
   const combinedMean = Math.max(lowMean, midMean * 0.85, lowMean * 0.72 + midMean * 0.45);
-  const spreadBoost = 0.62 + Math.max(lowSpread, midSpread) * 0.38;
-  const raw = ((combinedMean - 24) / 76) * spreadBoost;
+  const spreadBoost = 0.65 + Math.max(lowSpread, midSpread) * 0.35;
+  const raw = ((combinedMean - 18) / 70) * spreadBoost;
   return Math.max(0, Math.min(1, raw));
 }
 
@@ -102,9 +101,9 @@ export function advanceBlowProgress(
   const safeDt = Math.min(Math.max(dt, 0), 0.1);
   let next = currentProgress;
   if (blowIntensity > 0.14) {
-    next = Math.min(1, currentProgress + blowIntensity * safeDt * 1.18);
+    next = Math.min(1, currentProgress + blowIntensity * safeDt * 1.28);
   } else {
-    next = Math.max(0, currentProgress - safeDt * 0.06);
+    next = Math.max(0, currentProgress - safeDt * 0.055);
   }
   const candlesExtinguished = Math.min(totalCandles, Math.floor(next * totalCandles + 0.0001));
   return {
@@ -124,50 +123,109 @@ export class MicrophoneBlowDetector {
   private ambientFloor = 0;
   private calibrationFrames = 0;
   private silentWarmupFrames = 0;
+  private startInFlight: Promise<BlowDetectorStatus> | null = null;
 
-  async start(): Promise<BlowDetectorStatus> {
-    if (this.status === 'listening') return this.status;
+  /**
+   * Starts microphone breath detection.
+   * Must be invoked synchronously inside a trusted `click` gesture on iOS Safari:
+   * creates & resumes AudioContext BEFORE awaiting getUserMedia so iOS never suspends the analyser!
+   */
+  start(): Promise<BlowDetectorStatus> {
+    if (this.status === 'listening') return Promise.resolve(this.status);
+    if (this.startInFlight) return this.startInFlight;
+
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getUserMedia !== 'function'
     ) {
       this.status = 'unsupported';
-      return this.status;
+      return Promise.resolve(this.status);
     }
 
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-      });
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.audioCtx = new AudioCtx();
-      if (this.audioCtx.state === 'suspended') {
-        await this.audioCtx.resume();
-      }
-      const source = this.audioCtx.createMediaStreamSource(this.stream);
-      this.analyser = this.audioCtx.createAnalyser();
-      this.analyser.fftSize = 1024;
-      this.analyser.smoothingTimeConstant = 0.45;
-      source.connect(this.analyser);
-      this.freqBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
-      this.progress = 0;
-      this.ambientFloor = 0;
-      this.calibrationFrames = 0;
-      this.silentWarmupFrames = 0;
-      this.status = 'listening';
-      return this.status;
-    } catch {
-      this.status = 'denied';
-      this.stop(false);
-      return this.status;
+    // Create & unlock AudioContext synchronously inside user click BEFORE async getUserMedia prompt!
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) {
+      this.status = 'unsupported';
+      return Promise.resolve(this.status);
     }
+
+    // Ensure iOS audioSession is NOT stuck in playback-only mode before requesting mic
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type === 'playback') {
+        nav.audioSession.type = 'auto';
+      }
+    } catch {
+      // Ignore on browsers without audioSession
+    }
+
+    let preCreatedCtx: AudioContext | null = null;
+    try {
+      preCreatedCtx = new AudioCtx();
+      if (preCreatedCtx.state === 'suspended') {
+        void preCreatedCtx.resume().catch(() => {});
+      }
+    } catch {
+      preCreatedCtx = null;
+    }
+
+    const requestStream = async (): Promise<MediaStream> => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+      } catch (err) {
+        const name = (err as { name?: string } | null)?.name ?? '';
+        // If user explicitly denied permission, don't prompt twice
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          throw err;
+        }
+        // Fallback to plain `{ audio: true }` for strict iOS/Android WebViews
+        return await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+    };
+
+    const run = (async (): Promise<BlowDetectorStatus> => {
+      try {
+        const stream = await requestStream();
+        const ctx = preCreatedCtx ?? new AudioCtx();
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
+        this.stream = stream;
+        this.audioCtx = ctx;
+        const source = ctx.createMediaStreamSource(stream);
+        this.analyser = ctx.createAnalyser();
+        this.analyser.fftSize = 1024;
+        this.analyser.smoothingTimeConstant = 0.42;
+        source.connect(this.analyser);
+        this.freqBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+        this.ambientFloor = 0;
+        this.calibrationFrames = 0;
+        this.silentWarmupFrames = 0;
+        this.status = 'listening';
+        return this.status;
+      } catch {
+        if (preCreatedCtx && preCreatedCtx !== this.audioCtx) {
+          void preCreatedCtx.close().catch(() => {});
+        }
+        this.status = 'denied';
+        this.stop(false);
+        return this.status;
+      } finally {
+        this.startInFlight = null;
+      }
+    })();
+
+    this.startInFlight = run;
+    return run;
   }
 
   sample(dt: number, totalCandles = 5): { intensity: number; state: BlowProgressState } {
@@ -194,9 +252,9 @@ export class MicrophoneBlowDetector {
     }
     const frameMean = sum / Math.max(1, sampleEnd - 2);
 
-    // Wait for audio hardware driver to finish silent startup before calibrating ambient floor!
-    if (this.calibrationFrames < 18) {
-      if (frameMax <= 3 && this.silentWarmupFrames < 45) {
+    // Wait for audio hardware driver to finish silent startup before calibrating ambient floor
+    if (this.calibrationFrames < 12) {
+      if (frameMax <= 3 && this.silentWarmupFrames < 36) {
         this.silentWarmupFrames += 1;
         return {
           intensity: 0,
@@ -210,10 +268,10 @@ export class MicrophoneBlowDetector {
       this.ambientFloor =
         this.calibrationFrames === 0
           ? frameMean
-          : Math.max(this.ambientFloor * 0.7 + frameMean * 0.3, frameMean * 0.92);
+          : Math.max(this.ambientFloor * 0.7 + frameMean * 0.3, frameMean * 0.9);
       this.calibrationFrames += 1;
-      if (this.calibrationFrames >= 18) {
-        this.ambientFloor = Math.min(this.ambientFloor * 1.18 + 6, 135);
+      if (this.calibrationFrames >= 12) {
+        this.ambientFloor = Math.min(this.ambientFloor * 1.15 + 5, 130);
       }
       return {
         intensity: 0,
@@ -234,7 +292,7 @@ export class MicrophoneBlowDetector {
 
     // Gently adapt ambient floor whenever user is not actively blowing
     if (intensity === 0) {
-      this.ambientFloor = Math.min(this.ambientFloor * 0.96 + (frameMean * 1.1 + 4) * 0.04, 135);
+      this.ambientFloor = Math.min(this.ambientFloor * 0.96 + (frameMean * 1.08 + 4) * 0.04, 130);
     }
 
     const state = advanceBlowProgress(this.progress, intensity, dt, totalCandles);
@@ -256,7 +314,7 @@ export class MicrophoneBlowDetector {
     this.calibrationFrames = 0;
     this.silentWarmupFrames = 0;
     this.ambientFloor = 0;
-    if (this.status === 'completed') {
+    if (this.status === 'completed' || this.status === 'denied') {
       this.status = 'idle';
     }
   }
@@ -267,7 +325,7 @@ export class MicrophoneBlowDetector {
       this.stream = null;
     }
     if (this.audioCtx) {
-      void this.audioCtx.close();
+      void this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
     }
     this.analyser = null;
