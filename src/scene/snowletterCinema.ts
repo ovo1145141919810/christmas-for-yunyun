@@ -1,9 +1,9 @@
 /**
  * Cinematic Snowletter Dynamic Silver-Fir Christmas Tree overlay
- * Faithful to https://shrimp19.github.io/snowletter/ :
+ * Inspired by https://shrimp19.github.io/snowletter/ (pure visual mode, no code text):
  *   1. Screen gently fades to deep midnight twilight black
- *   2. Poetic code scrolls softly on left margin launching starlight couriers
- *   3. 26 tiers of frosted moon-silver fir branches sprout stroke-by-stroke
+ *   2. Shimmering starlight couriers drift in from the night sky to spark each branch
+ *   3. 26 tiers of frosted moon-silver fir branches sprout swiftly stroke-by-stroke
  *   4. 71 metallic gold/ice/pearl/steel/violet baubles bloom across the tree
  *   5. Dual ice-blue & pale-gold silk light ribbons spiral upward with depth occlusion
  *   6. Radiant 5-pointed pale-gold star topper ignites at apex with flare streak
@@ -14,8 +14,10 @@ export interface SnowletterPhaseState {
   phase: 'idle' | 'fade-in' | 'playing' | 'hold' | 'fade-out' | 'done';
   /** Overall overlay opacity [0, 1] */
   overlayOpacity: number;
-  /** Internal Snowletter choreography timestamp in seconds */
+  /** Internal Snowletter choreography timestamp in seconds (scaled by animSpeed) */
   animTime: number;
+  /** Real elapsed seconds since animation lead for gentle natural snow drift */
+  snowTime: number;
   /** Greeting text opacity [0, 1] */
   greetingOpacity: number;
   /** True when the overlay fully covers the screen (safe to pause 3D background rendering) */
@@ -23,11 +25,12 @@ export interface SnowletterPhaseState {
 }
 
 export const SNOWLETTER_TIMELINE = {
-  fadeInDuration: 1.05,
-  animLeadOffset: 0.45,
+  fadeInDuration: 0.72,
+  animLeadOffset: 0.2,
+  animSpeed: 1.78,
   treePeakAnimTime: 10.2,
-  holdDuration: 3.1,
-  fadeOutDuration: 1.55,
+  holdDuration: 2.9,
+  fadeOutDuration: 1.35,
 } as const;
 
 export function computeSnowletterPhase(elapsedSec: number): SnowletterPhaseState {
@@ -36,19 +39,22 @@ export function computeSnowletterPhase(elapsedSec: number): SnowletterPhaseState
       phase: 'idle',
       overlayOpacity: 0,
       animTime: 0,
+      snowTime: 0,
       greetingOpacity: 0,
       fullyOpaque: false,
     };
   }
 
-  const { fadeInDuration, animLeadOffset, treePeakAnimTime, holdDuration, fadeOutDuration } =
+  const { fadeInDuration, animLeadOffset, animSpeed, treePeakAnimTime, holdDuration, fadeOutDuration } =
     SNOWLETTER_TIMELINE;
-  const playEnd = animLeadOffset + treePeakAnimTime; // 10.65s
-  const holdEnd = playEnd + holdDuration; // 13.75s
-  const totalEnd = holdEnd + fadeOutDuration; // 15.30s
+  const playRealDuration = treePeakAnimTime / animSpeed; // ~5.73s
+  const playEnd = animLeadOffset + playRealDuration; // ~5.93s
+  const holdEnd = playEnd + holdDuration; // ~8.83s
+  const totalEnd = holdEnd + fadeOutDuration; // ~10.18s
 
-  const animTime = Math.max(0, elapsedSec - animLeadOffset);
-  const greetingSmooth = Math.max(0, Math.min(1, (animTime - 8.2) / 1.4));
+  const snowTime = Math.max(0, elapsedSec - animLeadOffset);
+  const animTime = snowTime * animSpeed;
+  const greetingSmooth = Math.max(0, Math.min(1, (animTime - 8.1) / 1.35));
   const greetingOpacity = greetingSmooth * greetingSmooth * (3 - 2 * greetingSmooth);
 
   if (elapsedSec < fadeInDuration) {
@@ -58,6 +64,7 @@ export function computeSnowletterPhase(elapsedSec: number): SnowletterPhaseState
       phase: 'fade-in',
       overlayOpacity: ease,
       animTime,
+      snowTime,
       greetingOpacity,
       fullyOpaque: false,
     };
@@ -68,6 +75,7 @@ export function computeSnowletterPhase(elapsedSec: number): SnowletterPhaseState
       phase: 'playing',
       overlayOpacity: 1,
       animTime,
+      snowTime,
       greetingOpacity,
       fullyOpaque: true,
     };
@@ -78,6 +86,7 @@ export function computeSnowletterPhase(elapsedSec: number): SnowletterPhaseState
       phase: 'hold',
       overlayOpacity: 1,
       animTime,
+      snowTime,
       greetingOpacity,
       fullyOpaque: true,
     };
@@ -90,6 +99,7 @@ export function computeSnowletterPhase(elapsedSec: number): SnowletterPhaseState
       phase: 'fade-out',
       overlayOpacity: ease,
       animTime,
+      snowTime,
       greetingOpacity: greetingOpacity * ease,
       fullyOpaque: false,
     };
@@ -99,9 +109,39 @@ export function computeSnowletterPhase(elapsedSec: number): SnowletterPhaseState
     phase: 'done',
     overlayOpacity: 0,
     animTime,
+    snowTime,
     greetingOpacity: 0,
     fullyOpaque: false,
   };
+}
+
+/**
+ * Pure responsive tree framing layout ensuring a grand, generous silver fir tree
+ * that never clips top star tips or bottom wrapped gifts on any phone/desktop screen.
+ */
+export function computeSnowletterLayout(width: number, height: number): {
+  compact: boolean;
+  scale: number;
+  originX: number;
+  originY: number;
+} {
+  const W = Math.max(1, width);
+  const H = Math.max(1, height);
+  const compact = W / H < 0.8;
+
+  // Real visual bounds in tree-space: star top ~44, bottom gift ~590 (height span = 546, center = 317)
+  // Using 562 vertical budget yields a noticeably larger tree while keeping guaranteed safe top/bottom padding
+  if (compact) {
+    const scale = Math.min(W / 435, H / 625);
+    const originX = W * 0.5;
+    const originY = (H - 634 * scale) * 0.44;
+    return { compact, scale, originX, originY };
+  }
+
+  const scale = Math.min(W / 620, H / 562);
+  const originX = W * 0.46;
+  const originY = (H - 634 * scale) * 0.5;
+  return { compact, scale, originX, originY };
 }
 
 export interface SnowletterCinemaApi {
@@ -198,43 +238,6 @@ function flare(c: CanvasRenderingContext2D, x: number, y: number, r: number, col
   c.restore();
 }
 
-const SCORE_LINES = [
-  'function growFir(seed) {',
-  '  const fir = root(seed);',
-  '  for (const bud of fir) {',
-  '    branch(bud).open();',
-  '  }',
-  '  return fir;',
-  '}',
-  '',
-  '',
-  'const frost = new Frost();',
-  'for (const tip of needles) {',
-  '  frost.settle(tip, {',
-  '    tint: "moon silver",',
-  '    weight: 0.08',
-  '  });',
-  '}',
-  '',
-  '',
-  'function windLights(fir) {',
-  '  const silk = spiral(fir);',
-  '  silk.wind("ice blue");',
-  '  silk.wind("pale gold");',
-  '  silk.follow(starlight);',
-  '}',
-  '',
-  '',
-  'const snow = field("night");',
-  'snow.drift({',
-  '  wind: 0.12,',
-  '  depth: "far to near"',
-  '});',
-  'snow.reflect(theStar);',
-  '',
-  '',
-];
-
 const METAL_TONES: Record<string, [string, string, string, string]> = {
   gold: ['#fff9cb', '#efcd83', '#ad8046', '#5f4f41'],
   ice: ['#fff', '#d6e9fb', '#7799bd', '#354966'],
@@ -295,7 +298,7 @@ interface TreeGeometryCache {
   branches: BranchEntry[];
   baubles: Array<{ x: number; y: number; r: number; tone: string; z: number; appear: number }>;
   glints: Array<{ arm: BranchEntry; f: number; x: number; y: number; r: number; phase: number; spd: number }>;
-  jets: Array<{ branch: BranchEntry; row: number; lane: number; travel: number }>;
+  jets: Array<{ branch: BranchEntry; srcX: number; srcY: number; travel: number }>;
   snowflakes: Array<{ x: number; y: number; d: number; p: number }>;
   bursts: Array<Array<[number, number, number]>>;
   wire: WirePoint[][];
@@ -444,9 +447,16 @@ function buildTreeGeometryCache(): TreeGeometryCache {
   }
   strokes.sort((a, b) => a.time - b.time);
 
-  const chosen = branches.filter((b, i) => i % 19 === 0 && Math.abs(b.x) > 6);
+  // Shimmering starlight couriers gliding in gracefully from starry points around the night sky
+  const chosen = branches.filter((b, i) => i % 18 === 0 && Math.abs(b.x) > 6);
   for (const [i, branch] of chosen.entries()) {
-    jets.push({ branch, row: i * 5, lane: rng.between(0, 1), travel: rng.between(0.68, 1.1) });
+    const side = i % 2 === 0 ? -1 : 1;
+    jets.push({
+      branch,
+      srcX: side * rng.between(210, 340),
+      srcY: rng.between(85, 420),
+      travel: rng.between(0.62, 1.05),
+    });
   }
   for (let i = 0; i < 160; i++) {
     snowflakes.push({ x: rng.random(), y: rng.random(), d: rng.random(), p: rng.between(0, TAU) });
@@ -527,7 +537,7 @@ function drawGift(
 
 function drawTopperStar(c: CanvasRenderingContext2D, x: number, y: number): void {
   const r = 17;
-  wash(c, x, y, 66, [[0, '#fffae6f5'], [0.16, '#ffe3a8bd'], [0.48, '#eabf7b42'], [1, '#edbf6f00']]);
+  wash(c, x, y, 56, [[0, '#fffae6f5'], [0.18, '#ffe3a8bd'], [0.52, '#eabf7b42'], [1, '#edbf6f00']]);
   const verts: Array<[number, number]> = [];
   for (let i = 0; i < 10; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -539,7 +549,7 @@ function drawTopperStar(c: CanvasRenderingContext2D, x: number, y: number): void
   }
   for (let i = 0; i < 9; i++) {
     const a = i * 0.72 + 0.13;
-    const len = 26 + (i % 3) * 15;
+    const len = 24 + (i % 3) * 13;
     drawPath(
       c,
       [[x + Math.cos(a) * 14, y + Math.sin(a) * 14], [x + Math.cos(a) * len, y + Math.sin(a) * len]],
@@ -547,13 +557,13 @@ function drawTopperStar(c: CanvasRenderingContext2D, x: number, y: number): void
       0.65,
     );
   }
-  const g = c.createLinearGradient(x - 220, y, x + 220, y);
+  const g = c.createLinearGradient(x - 210, y, x + 210, y);
   g.addColorStop(0, '#d7edff00');
   g.addColorStop(0.47, '#ddefff44');
   g.addColorStop(0.5, '#fff8d7be');
   g.addColorStop(1, '#d7edff00');
   c.fillStyle = g;
-  c.fillRect(x - 220, y, 440, 0.8);
+  c.fillRect(x - 210, y, 420, 0.8);
 }
 
 export function createSnowletterCinema(options: {
@@ -585,19 +595,12 @@ export function createSnowletterCinema(options: {
   let pc: CanvasRenderingContext2D | null = null;
 
   let back: HTMLCanvasElement | null = null;
-  let codeSheet: HTMLCanvasElement | null = null;
   let W = 1;
   let H = 1;
   let S = 1;
   let X = 0;
   let Y = 0;
   let compact = false;
-  let codeLeft = 0;
-  let codeTop = 0;
-  let codeWidth = 0;
-  let codeHeight = 0;
-  let leading = 18;
-  let cycle = 400;
 
   let playing = false;
   let bgPaused = false;
@@ -626,12 +629,13 @@ export function createSnowletterCinema(options: {
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
 
-    compact = W / H < 0.8;
-    S = compact ? Math.min(W / 450, H / 742) : Math.min(W / 950, H / 640);
-    X = W * (compact ? 0.5 : 0.55);
-    Y = (H - S * 640) * (compact ? 0.39 : 0.5) + (compact ? -8 : 0);
+    const layout = computeSnowletterLayout(W, H);
+    compact = layout.compact;
+    S = layout.scale;
+    X = layout.originX;
+    Y = layout.originY;
 
-    // Pre-render starry twilight backdrop + snow ground
+    // Pre-render pure starry twilight backdrop + frosted snow ground (zero code text!)
     back = makeSurface(canvas.width, canvas.height);
     const c = back.getContext('2d')!;
     c.scale(canvas.width / W, canvas.height / H);
@@ -689,40 +693,6 @@ export function createSnowletterCinema(options: {
       c.fillRect(x, y, r * 1.8, r * 0.75);
     }
     c.restore();
-
-    // Pre-render poetic left-margin code sheet
-    codeLeft = W * (compact ? 0.037 : 0.065);
-    codeTop = H * (compact ? 0.12 : 0.165);
-    codeWidth = W * (compact ? 0.43 : 0.365);
-    codeHeight = H * (compact ? 0.37 : 0.59);
-    const font = compact ? 9.2 : Math.max(11, Math.min(15, W * 0.0115));
-    leading = Math.round(font * 1.55);
-    cycle = SCORE_LINES.length * leading;
-    const dpi = canvas.width / W;
-    codeSheet = makeSurface(codeWidth * dpi, cycle * dpi);
-    const cc = codeSheet.getContext('2d')!;
-    cc.scale(dpi, dpi);
-    cc.font = `${font}px Consolas, monospace`;
-    cc.textBaseline = 'top';
-    for (const [i, line] of SCORE_LINES.entries()) {
-      let lx = 0;
-      for (const token of line.match(/"[^"]*"|[a-zA-Z]+|[^a-zA-Z"]+/g) || []) {
-        cc.fillStyle =
-          token[0] === '"'
-            ? '#d0bd9c'
-            : /^(const|for|function|return|of|new)$/.test(token)
-              ? '#d9a9ce'
-              : '#a0b4d0';
-        cc.fillText(token, lx, i * leading);
-        lx += cc.measureText(token).width;
-      }
-    }
-    cc.globalCompositeOperation = 'destination-in';
-    const fade = cc.createLinearGradient(codeWidth * 0.72, 0, codeWidth, 0);
-    fade.addColorStop(0, 'white');
-    fade.addColorStop(1, 'transparent');
-    cc.fillStyle = fade;
-    cc.fillRect(0, 0, codeWidth, cycle);
   };
 
   const drawRibbon = (
@@ -802,37 +772,6 @@ export function createSnowletterCinema(options: {
     paintTime = t;
   };
 
-  const drawCode = (t: number): void => {
-    if (!codeSheet) return;
-    const offset = (leading * 2 + (t * leading) / 4.6) % cycle;
-    ctx.save();
-    ctx.translate(codeLeft, codeTop);
-    for (let y = 0; y < codeHeight; ) {
-      const src = (offset + y) % cycle;
-      const row = src % leading;
-      const span = Math.min(leading - row, codeHeight - y, cycle - src);
-      if (span < 0.00001) {
-        y += 0.001;
-        continue;
-      }
-      const mid = y + span / 2;
-      ctx.globalAlpha = 0.28 * sm(mid / (leading * 2.5)) * sm((codeHeight - mid) / (leading * 2.5));
-      ctx.drawImage(
-        codeSheet,
-        0,
-        (src / cycle) * codeSheet.height,
-        codeSheet.width,
-        (span / cycle) * codeSheet.height,
-        0,
-        y,
-        codeWidth,
-        span,
-      );
-      y += span;
-    }
-    ctx.restore();
-  };
-
   const drawCouriers = (g: TreeGeometryCache, t: number): void => {
     for (const j of g.jets) {
       const b = j.branch;
@@ -843,23 +782,15 @@ export function createSnowletterCinema(options: {
       let alpha: number;
       if (age < 0) {
         const f = sm(1 + age / j.travel);
-        const row = Math.max(1, Math.floor(codeHeight / leading) - 4);
-        const sourceX = (codeLeft + codeWidth * (0.1 + 0.43 * j.lane) - X) / S;
-        const sourceY =
-          (codeTop +
-            (2 + (j.row % row)) * leading -
-            ((leading * 2 + ((b.birth - j.travel) * leading) / 4.6) % leading) -
-            Y) /
-          S;
-        x = sourceX * (1 - f);
-        y = sourceY + (b.y - sourceY) * f - 30 * Math.sin(Math.PI * f);
+        x = j.srcX * (1 - f);
+        y = j.srcY + (b.y - j.srcY) * f - 34 * Math.sin(Math.PI * f);
         alpha = sm((age + j.travel) / 0.22);
       } else {
         [x, y] = onBranch(b, clamp01(age / b.duration));
         alpha = 1 - sm((age - b.duration) / 0.22);
       }
       ctx.globalAlpha = 0.85 * alpha;
-      flare(ctx, x, y, 2.1, '#e6f3ff');
+      flare(ctx, x, y, 2.2, '#e6f3ff');
     }
     ctx.globalAlpha = 1;
   };
@@ -903,6 +834,7 @@ export function createSnowletterCinema(options: {
 
     const g = ensureGeometry();
     const t = phase.animTime;
+    const st = phase.snowTime;
 
     if (!starIgniteNotified && t >= 9.2) {
       starIgniteNotified = true;
@@ -914,19 +846,17 @@ export function createSnowletterCinema(options: {
     if (back) ctx.drawImage(back, 0, 0);
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
 
-    drawCode(t);
-
     ctx.save();
     ctx.translate(X, Y);
     ctx.scale(S, S);
 
     // Subtle background starlight bursts
     const fireworks = compact
-      ? [[-150, 166, 29], [160, 270, 36], [-132, 364, 21]]
-      : [[-257, 96, 41], [Math.min(447, (W - X) / S - 58), 191, 51], [-368, 280, 33]];
+      ? [[-145, 166, 29], [155, 270, 36], [-130, 364, 21]]
+      : [[-250, 108, 41], [Math.min(390, (W - X) / S - 52), 185, 48], [-320, 290, 33]];
     for (let k = 0; k < 3; k++) {
       const [fx, fy, fr] = fireworks[k];
-      const u = (t * 0.12 + k * 0.37 + 0.15) % 1;
+      const u = (st * 0.14 + k * 0.37 + 0.15) % 1;
       if (u > 0.88) continue;
       for (const [dx, dy, h] of g.bursts[k]) {
         const rad = fr * (0.22 + 0.9 * Math.sin(u * 1.3)) * (0.94 + 0.09 * h);
@@ -959,7 +889,7 @@ export function createSnowletterCinema(options: {
 
     for (const gl of g.glints) {
       if (t < gl.arm.birth + gl.arm.duration * gl.f + 0.7) continue;
-      const tw = Math.pow(Math.max(0, Math.sin(t * gl.spd + gl.phase)), 9);
+      const tw = Math.pow(Math.max(0, Math.sin(st * gl.spd * 1.3 + gl.phase)), 9);
       if (tw > 0.24) {
         ctx.globalAlpha = tw * 0.85;
         flare(ctx, gl.x, gl.y, gl.r * 1.4, '#f5fcff');
@@ -967,7 +897,7 @@ export function createSnowletterCinema(options: {
     }
     ctx.globalAlpha = 1;
 
-    for (let i = 0; i < 2; i++) {
+    for (const i of [0, 1]) {
       if (!progress[i]) continue;
       drawRibbon(g, i, true, progress[i]);
       if (progress[i] < 1) {
@@ -992,11 +922,11 @@ export function createSnowletterCinema(options: {
     for (const p of PRESENTS) drawGift(ctx, [...p]);
     ctx.restore();
 
-    // Two-layer gentle winter snowfall
+    // Two-layer gentle winter snowfall at calm natural drift speed
     for (let i = 0; i < 110; i++) {
       const s = g.snowflakes[i];
-      const f = (s.y + t * (0.014 + s.d * 0.035)) % 1;
-      const sx = s.x * W + Math.sin(t * 0.34 + s.p + f * 3) * 9 * S;
+      const f = (s.y + st * (0.016 + s.d * 0.036)) % 1;
+      const sx = s.x * W + Math.sin(st * 0.36 + s.p + f * 3) * 9 * S;
       const sy = f * H;
       const r = (0.4 + Math.pow(s.d, 3) * 3.1) * S;
       ctx.globalAlpha = (0.21 + s.d * 0.42) * clamp01(f * 16) * clamp01((1 - f) * 17);
@@ -1029,7 +959,7 @@ export function createSnowletterCinema(options: {
       paintTime = -1;
       starIgniteNotified = false;
       playing = true;
-      bgPaused = false;
+      setBgPaused(false);
       startMs = performance.now();
       overlay.style.opacity = '0';
       greetingEl.style.opacity = '0';

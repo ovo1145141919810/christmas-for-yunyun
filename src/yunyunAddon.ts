@@ -269,11 +269,12 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     clockEl.appendChild(badge);
   }
 
-  // Mount overlays, portrait guide, starry world veil, long-press ring & iOS gyro trigger
+  // Mount overlays, portrait guide, starry world veil, long-press ring & non-blocking audio/gyro pills
   const overlayHost = document.createElement('div');
   overlayHost.innerHTML = `
     <div id="yunyun-world-veil" aria-hidden="true"></div>
     <div id="yunyun-longpress-ring" aria-hidden="true"></div>
+    <button id="yunyun-audio-hint" class="hidden" type="button" title="开启圣诞留声机音乐">🎵 轻点开启圣诞音乐</button>
     <button id="yunyun-ios-gyro-pill" class="hidden" type="button" title="开启手机陀螺仪视角">🧭 体感视角</button>
 
     <div id="yunyun-wish-banner" role="status" aria-live="polite">
@@ -325,6 +326,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   const worldVeil = document.getElementById('yunyun-world-veil')!;
   const longPressRing = document.getElementById('yunyun-longpress-ring')!;
+  const audioHintPill = document.getElementById('yunyun-audio-hint') as HTMLButtonElement;
   const iosGyroPill = document.getElementById('yunyun-ios-gyro-pill') as HTMLButtonElement;
 
   const wishBanner = document.getElementById('yunyun-wish-banner')!;
@@ -441,6 +443,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         if (controlDock) controlDock.style.display = 'none';
         if (restoreMenuBtn) restoreMenuBtn.style.display = 'none';
         if (wallPalette) wallPalette.style.display = 'none';
+        audioHintPill.style.display = 'none';
+        iosGyroPill.style.display = 'none';
         ge?.playBellJingle?.();
         rn('window');
       } else {
@@ -462,6 +466,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         if (controlDock) controlDock.style.display = '';
         if (restoreMenuBtn) restoreMenuBtn.style.display = '';
         if (wallPalette) wallPalette.style.display = '';
+        audioHintPill.style.display = '';
+        iosGyroPill.style.display = '';
         ge?.playSparkleChime?.(true);
         He('🏠 回到温暖的圣诞小屋啦～', 2000);
       }
@@ -1649,43 +1655,66 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   updateMicUI();
 
   // Autoplay vintage brass gramophone Christmas music on page entry!
-  // Plays immediately where allowed, and unlocks seamlessly on the first tap/click on iOS/WeChat/Android.
+  // Plays immediately where allowed; on iOS Safari / WeChat (which block unmuted audio before first touch),
+  // shows a minimal floating pill that unlocks BOTH music & iOS gyroscope immediately on the very first touch!
   soundEngine.startSpeakerMusic();
   syncSpeakerDockUI();
 
-  // Audio unlocks on any user interaction event
-  const audioUnlockEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'] as const;
+  const syncFloatingUnlockPills = (): void => {
+    const audioBlocked = soundEngine.isMusicPlaying() && !soundEngine.isAudioUnlocked();
+    const iosGyroNeeded = needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed';
+    if (audioBlocked) {
+      audioHintPill.textContent = iosGyroNeeded ? '🎵 轻点开启音乐与体感' : '🎵 轻点开启圣诞音乐';
+      audioHintPill.classList.remove('hidden');
+      iosGyroPill.classList.add('hidden');
+    } else {
+      audioHintPill.classList.add('hidden');
+      iosGyroPill.classList.toggle('hidden', !iosGyroNeeded);
+    }
+  };
+
+  // Give desktop browsers a brief tick to transition AudioContext to 'running' before showing any unlock pill
+  window.setTimeout(syncFloatingUnlockPills, 360);
+
+  // Audio unlocks immediately on any first touch/tap/click
+  const audioUnlockEvents = ['touchstart', 'pointerdown', 'touchend', 'click', 'keydown'] as const;
   const onAudioUnlock = (): void => {
     soundEngine.unlock();
-    if (soundEngine.isAudioUnlocked()) {
-      for (const evt of audioUnlockEvents) {
-        window.removeEventListener(evt, onAudioUnlock, true);
+    window.setTimeout(() => {
+      syncFloatingUnlockPills();
+      if (soundEngine.isAudioUnlocked()) {
+        for (const evt of audioUnlockEvents) {
+          window.removeEventListener(evt, onAudioUnlock, true);
+        }
       }
-    }
+    }, 60);
   };
   for (const evt of audioUnlockEvents) {
     window.addEventListener(evt, onAudioUnlock, { capture: true, passive: true });
   }
 
-  // iOS Safari 13+ requires DeviceOrientationEvent.requestPermission() synchronously inside a real `click`
-  // (NOT touchend/pointerdown!). Trigger automatically on first click anywhere AND offer a subtle iOS-only pill.
-  const syncIosGyroPill = (): void => {
-    const show = needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed';
-    iosGyroPill.classList.toggle('hidden', !show);
-  };
-  syncIosGyroPill();
+  audioHintPill.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    soundEngine.unlock();
+    if (needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed') {
+      void gyro.requestPermissionOnClick().then(() => syncFloatingUnlockPills());
+    } else {
+      window.setTimeout(syncFloatingUnlockPills, 60);
+    }
+  });
 
+  // iOS Safari 13+ requires DeviceOrientationEvent.requestPermission() synchronously inside a real `click`
   const requestIosGyroFromClick = (ev: Event): void => {
-    if (ev.target === iosGyroPill) return;
+    if (ev.target === iosGyroPill || ev.target === audioHintPill) return;
     if (!needsIosMotionPermission()) return;
     if (gyro.isListening() || gyro.getPermissionState() === 'denied') {
-      syncIosGyroPill();
+      syncFloatingUnlockPills();
       window.removeEventListener('click', requestIosGyroFromClick, true);
       canvasWrap.removeEventListener('click', requestIosGyroFromClick);
       return;
     }
     void gyro.requestPermissionOnClick().then((granted) => {
-      syncIosGyroPill();
+      syncFloatingUnlockPills();
       if (granted || gyro.getPermissionState() === 'denied') {
         window.removeEventListener('click', requestIosGyroFromClick, true);
         canvasWrap.removeEventListener('click', requestIosGyroFromClick);
@@ -1700,7 +1729,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       ev.stopPropagation();
       soundEngine.unlock();
       void gyro.requestPermissionOnClick().then((granted) => {
-        syncIosGyroPill();
+        syncFloatingUnlockPills();
         if (granted) {
           He('🧭 已开启手机体感视角，轻轻转动手机试试看吧～', 2200);
         }

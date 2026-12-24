@@ -173,6 +173,15 @@ export class ChristmasSoundEngine {
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    // Allow Web Audio to play cleanly even if an iPhone hardware silent switch is toggled on (iOS 17+)
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore on browsers without navigator.audioSession
+    }
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -182,24 +191,45 @@ export class ChristmasSoundEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.72;
       this.masterGain.connect(this.ctx.destination);
+      this.ctx.onstatechange = () => {
+        if (this.ctx?.state === 'running' && this.musicPlaying && !this.mp3Audio && this.seqTimer === null) {
+          this.runSequencerStep();
+        }
+      };
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
   unlock(): void {
     const ctx = this.ensureContext();
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume().then(() => {
-        if (this.musicPlaying && !this.mp3Audio && this.seqTimer === null && ctx.state === 'running') {
-          this.runSequencerStep();
-        }
-      });
-    } else if (ctx && ctx.state === 'running' && this.musicPlaying && !this.mp3Audio && this.seqTimer === null) {
+    if (!ctx) return;
+
+    // Synchronous 1-sample silent buffer kickstart forces iOS Safari WebKit to unlock AudioContext immediately
+    if (ctx.state === 'suspended') {
+      try {
+        const silent = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        // Ignore if context forbids buffer creation before resume
+      }
+      void ctx
+        .resume()
+        .then(() => {
+          if (this.musicPlaying && !this.mp3Audio && this.seqTimer === null && ctx.state === 'running') {
+            this.runSequencerStep();
+          }
+        })
+        .catch(() => {});
+    } else if (ctx.state === 'running' && this.musicPlaying && !this.mp3Audio && this.seqTimer === null) {
       this.runSequencerStep();
     }
+
     if (this.musicPlaying && this.mp3Audio && this.mp3Audio.paused) {
       void this.mp3Audio.play().catch(() => {});
     }

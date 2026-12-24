@@ -216,6 +216,35 @@ textarea {
   }
 }
 
+/* Subtle non-blocking pill shown ONLY when mobile browser autoplay policy suspends sound on load */
+#yunyun-audio-hint {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 28;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 224, 176, 0.48);
+  background: rgba(20, 15, 16, 0.68);
+  backdrop-filter: blur(10px);
+  color: #fff4df;
+  font-size: 12px;
+  cursor: pointer;
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36);
+  animation: yunyunHintPulse 2.2s ease-in-out infinite;
+}
+
+#yunyun-audio-hint.hidden {
+  display: none !important;
+}
+
+@keyframes yunyunHintPulse {
+  0%, 100% { opacity: 0.86; }
+  50% { opacity: 1; }
+}
+
 /* Subtle iOS-only ghost pill beside 交互菜单 to grant iOS motion sensor permission in 1 tap */
 #yunyun-ios-gyro-pill {
   position: fixed;
