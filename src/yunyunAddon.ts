@@ -1514,6 +1514,24 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   updateCandlePanelUI();
   updateMicUI();
+
+  // Autoplay vintage brass gramophone Christmas music on page entry!
+  // Plays immediately where allowed, and unlocks seamlessly on the first tap/click on iOS/WeChat/Android.
+  soundEngine.startSpeakerMusic();
+  syncSpeakerDockUI();
+
+  const unlockEvents = ['pointerdown', 'touchstart', 'click', 'keydown'] as const;
+  const onFirstGestureUnlock = (): void => {
+    soundEngine.unlock();
+    if (soundEngine.isAudioUnlocked()) {
+      for (const evt of unlockEvents) {
+        window.removeEventListener(evt, onFirstGestureUnlock, true);
+      }
+    }
+  };
+  for (const evt of unlockEvents) {
+    window.addEventListener(evt, onFirstGestureUnlock, { capture: true, passive: true });
+  }
 }
 
 /**

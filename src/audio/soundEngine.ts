@@ -190,7 +190,23 @@ export class ChristmasSoundEngine {
   }
 
   unlock(): void {
-    this.ensureContext();
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        if (this.musicPlaying && !this.mp3Audio && this.seqTimer === null && ctx.state === 'running') {
+          this.runSequencerStep();
+        }
+      });
+    } else if (ctx && ctx.state === 'running' && this.musicPlaying && !this.mp3Audio && this.seqTimer === null) {
+      this.runSequencerStep();
+    }
+    if (this.musicPlaying && this.mp3Audio && this.mp3Audio.paused) {
+      void this.mp3Audio.play().catch(() => {});
+    }
+  }
+
+  isAudioUnlocked(): boolean {
+    return !!this.ctx && this.ctx.state === 'running';
   }
 
   getCurrentSong(): SongEntry {
@@ -252,7 +268,11 @@ export class ChristmasSoundEngine {
 
     if (ctx) {
       this.noteIndex = 0;
-      this.runSequencerStep();
+      if (ctx.state === 'running') {
+        this.runSequencerStep();
+      } else {
+        this.unlock();
+      }
     }
   }
 
@@ -271,6 +291,11 @@ export class ChristmasSoundEngine {
 
   private runSequencerStep(): void {
     if (!this.musicPlaying) return;
+    // Wait cleanly for mobile browser autoplay unlock instead of scheduling silent notes
+    if (!this.ctx || this.ctx.state !== 'running') {
+      this.seqTimer = null;
+      return;
+    }
     const song = this.getCurrentSong();
     const score = SONG_SCORES[song.id] ?? SONG_SCORES['jingle-bells'];
     const step = score.notes[this.noteIndex % score.notes.length];
