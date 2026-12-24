@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,13 @@ const rootDir = path.resolve(__dirname, '..');
 const baseHtmlPath = path.join(rootDir, 'src', 'parlour-base.html');
 const distDir = path.join(rootDir, 'dist');
 const outHtmlPath = path.join(distDir, 'index.html');
+
+function shortFileHash(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex').slice(0, 8);
+}
+
+const cssHash = shortFileHash(path.join(distDir, 'assets', 'yunyun-addon.css'));
+const jsHash = shortFileHash(path.join(distDir, 'assets', 'yunyun-addon.js'));
 
 let html = fs.readFileSync(baseHtmlPath, 'utf8').replace(/\r\n/g, '\n');
 
@@ -47,7 +55,7 @@ const sealedHeartPayloadJson = JSON.stringify(buildSealedKeepsakePayload()).repl
 html = replaceFirst(
   html,
   `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />\n  <title>松影平安夜 · 圣诞壁炉互动壁纸</title>`,
-  `<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />\n  <title>送给 Yunyun 的圣诞小屋</title>\n  <link rel="stylesheet" href="./assets/yunyun-addon.css" />\n  <script id="winter-parlour-letter-v1" type="application/json">${sealedHeartPayloadJson}</script>`,
+  `<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />\n  <title>送给 Yunyun 的圣诞小屋</title>\n  <link rel="stylesheet" href="./assets/yunyun-addon.css?v=${cssHash}" />\n  <script id="winter-parlour-letter-v1" type="application/json">${sealedHeartPayloadJson}</script>`,
   'head viewport, title & sealed heart keepsake letter',
 );
 
@@ -181,6 +189,14 @@ html = replaceExactOnce(
   'default close interactive menu while keeping 3D prop interactions active',
 );
 
+// Keep #btn-exit-table and #wallpaper-clock working in Ai() even when bottom control menu is closed!
+html = replaceExactOnce(
+  html,
+  `wd.classList.toggle("hidden-clock",!!n||ct.cleanMode||!ct.clockVisible),Td.classList.toggle("hidden",!n||ct.cleanMode),gp()`,
+  `wd.classList.toggle("hidden-clock",!!n||!ct.clockVisible),Td.classList.toggle("hidden",!n),gp()`,
+  'keep exit-table button visible in Ai() when menu is closed',
+);
+
 // Keep #table-shelf visible whenever zoomed into a tabletop prop (even when bottom control menu is closed)
 html = replaceExactOnce(
   html,
@@ -263,11 +279,11 @@ html = replaceLast(
   'table-shelf custom tabs',
 );
 
-// 7E. Inject our built addon ES module before </body>
+// 7E. Inject our content-hashed built addon ES module before </body> (prevents stale mobile browser cache!)
 html = replaceLast(
   html,
   `</body>\n</html>`,
-  `  <script type="module" src="./assets/yunyun-addon.js"></script>\n</body>\n</html>`,
+  `  <script type="module" src="./assets/yunyun-addon.js?v=${jsHash}"></script>\n</body>\n</html>`,
   'body addon script tag',
 );
 
