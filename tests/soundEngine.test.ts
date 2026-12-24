@@ -13,11 +13,11 @@ describe('soundEngine helpers', () => {
     expect(midiToFreq(81)).toBeCloseTo(880, 4);
   });
 
-  it('uses the custom Ghiblian Magic MP3 track in the gramophone playlist while keeping 4 fallback scores', () => {
+  it('uses the custom First Snow MP3 playlist track while keeping 4 fallback scores', () => {
     const tracks = getPlaylist();
     expect(tracks.length).toBe(1);
-    expect(tracks[0].id).toBe('ghiblian-magic');
-    expect(tracks[0].mp3Url).toBe('./audio/gramophone-bg.mp3');
+    expect(tracks[0].id).toBe('first-snow-playlist');
+    expect(tracks[0].mp3Url).toBe('./audio/gramophone-bg.mp3?v=2');
 
     expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(4);
     expect(BUILTIN_SONGS.map((t) => t.id)).toContain('jingle-bells');

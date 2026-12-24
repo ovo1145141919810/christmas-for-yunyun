@@ -28,10 +28,10 @@ export const GIFT_CONFIG = {
   ],
   customSongs: [
     {
-      id: 'ghiblian-magic',
-      title: 'Ghiblian Magic',
-      subtitle: '冬日初雪 · 专属留声机',
-      mp3Url: './audio/gramophone-bg.mp3',
+      id: 'first-snow-playlist',
+      title: '初雪歌单',
+      subtitle: '雪落无声，安静接住一整个冬天',
+      mp3Url: './audio/gramophone-bg.mp3?v=2',
     },
   ] as SongEntry[],
 };
