@@ -1363,8 +1363,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     if (!allCandlesOut) {
       if (blowDetector.status === 'listening') {
         const sampled = blowDetector.sample(safeDt, candleFlames.length);
-        activeBlowIntensity = Math.max(activeBlowIntensity, sampled.intensity);
-        if (sampled.intensity > 0.08) {
+        activeBlowIntensity = Math.max(activeBlowIntensity, Math.min(1, sampled.intensity * 1.25));
+        if (sampled.intensity > 0.05) {
           blowProgress = Math.max(blowProgress, sampled.state.progress);
           syncExtinguishedCount(sampled.state.candlesExtinguished);
         }

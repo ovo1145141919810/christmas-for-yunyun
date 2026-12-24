@@ -43,7 +43,19 @@ describe('computeBlowIntensity', () => {
       bins[i] = i < Math.floor(1150 / binHz) ? 48 : 62;
     }
     const score = computeBlowIntensity(bins, sampleRate, fftSize, 16);
-    expect(score).toBeGreaterThan(0.2);
+    expect(score).toBeGreaterThan(0.5);
+    expect(score).toBeLessThanOrEqual(1);
+  });
+
+  it('detects soft/gentle mouth blowing at comfortable mobile holding distance', () => {
+    const bins = new Uint8Array(512);
+    const lowStart = Math.floor(100 / binHz);
+    const midEnd = Math.ceil(2800 / binHz);
+    for (let i = lowStart; i <= midEnd; i++) {
+      bins[i] = i < Math.floor(1150 / binHz) ? 26 : 34;
+    }
+    const score = computeBlowIntensity(bins, sampleRate, fftSize, 10);
+    expect(score).toBeGreaterThan(0.22);
     expect(score).toBeLessThanOrEqual(1);
   });
 

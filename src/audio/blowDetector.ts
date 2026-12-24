@@ -33,7 +33,7 @@ export function computeBlowIntensity(
     const v = Math.max(0, freqBins[i] - floorOffset);
     lowSum += v;
     lowCount += 1;
-    if (v >= 22) lowActive += 1;
+    if (v >= 14) lowActive += 1;
     if (v > lowMax) lowMax = v;
   }
 
@@ -45,7 +45,7 @@ export function computeBlowIntensity(
     const v = Math.max(0, freqBins[i] - floorOffset);
     midSum += v;
     midCount += 1;
-    if (v > 20) midActive += 1;
+    if (v >= 13) midActive += 1;
     if (v > midMax) midMax = v;
   }
 
@@ -60,26 +60,26 @@ export function computeBlowIntensity(
 
   // Real mouth blowing hits the mic capsule diaphragm with broad low-mid wind energy
   const isWindBreath =
-    lowMean >= 26 &&
-    lowSpread >= 0.32 &&
-    lowFlatness >= 0.28 &&
-    lowMean >= midMean * 0.52;
-
-  // High-pass phone mics (e.g. iPhone Safari) carry broad air rush across both low & mid bands
-  const isAirRushBreath =
-    lowMean >= 16 &&
-    midMean >= 28 &&
+    lowMean >= 15 &&
     lowSpread >= 0.24 &&
-    midSpread >= 0.36 &&
-    midFlatness >= 0.28;
+    lowFlatness >= 0.24 &&
+    lowMean >= midMean * 0.45;
+
+  // High-pass phone mics (e.g. iPhone Safari at comfortable landscape holding distance)
+  const isAirRushBreath =
+    lowMean >= 9 &&
+    midMean >= 16 &&
+    lowSpread >= 0.18 &&
+    midSpread >= 0.26 &&
+    midFlatness >= 0.24;
 
   if (!isWindBreath && !isAirRushBreath) {
     return 0;
   }
 
-  const combinedMean = Math.max(lowMean, midMean * 0.85, lowMean * 0.72 + midMean * 0.45);
-  const spreadBoost = 0.65 + Math.max(lowSpread, midSpread) * 0.35;
-  const raw = ((combinedMean - 18) / 70) * spreadBoost;
+  const combinedMean = Math.max(lowMean, midMean * 0.88, lowMean * 0.72 + midMean * 0.48);
+  const spreadBoost = 0.7 + Math.max(lowSpread, midSpread) * 0.3;
+  const raw = ((combinedMean - 10) / 42) * spreadBoost;
   return Math.max(0, Math.min(1, raw));
 }
 
@@ -100,10 +100,10 @@ export function advanceBlowProgress(
 ): BlowProgressState {
   const safeDt = Math.min(Math.max(dt, 0), 0.1);
   let next = currentProgress;
-  if (blowIntensity > 0.14) {
-    next = Math.min(1, currentProgress + blowIntensity * safeDt * 1.28);
+  if (blowIntensity > 0.08) {
+    next = Math.min(1, currentProgress + blowIntensity * safeDt * 2.15);
   } else {
-    next = Math.max(0, currentProgress - safeDt * 0.055);
+    next = Math.max(0, currentProgress - safeDt * 0.03);
   }
   const candlesExtinguished = Math.min(totalCandles, Math.floor(next * totalCandles + 0.0001));
   return {
@@ -253,8 +253,8 @@ export class MicrophoneBlowDetector {
     const frameMean = sum / Math.max(1, sampleEnd - 2);
 
     // Wait for audio hardware driver to finish silent startup before calibrating ambient floor
-    if (this.calibrationFrames < 12) {
-      if (frameMax <= 3 && this.silentWarmupFrames < 36) {
+    if (this.calibrationFrames < 8) {
+      if (frameMax <= 3 && this.silentWarmupFrames < 24) {
         this.silentWarmupFrames += 1;
         return {
           intensity: 0,
@@ -268,10 +268,10 @@ export class MicrophoneBlowDetector {
       this.ambientFloor =
         this.calibrationFrames === 0
           ? frameMean
-          : Math.max(this.ambientFloor * 0.7 + frameMean * 0.3, frameMean * 0.9);
+          : Math.max(this.ambientFloor * 0.72 + frameMean * 0.28, frameMean * 0.88);
       this.calibrationFrames += 1;
-      if (this.calibrationFrames >= 12) {
-        this.ambientFloor = Math.min(this.ambientFloor * 1.15 + 5, 130);
+      if (this.calibrationFrames >= 8) {
+        this.ambientFloor = Math.min(this.ambientFloor * 1.06 + 2.5, 118);
       }
       return {
         intensity: 0,
@@ -292,7 +292,7 @@ export class MicrophoneBlowDetector {
 
     // Gently adapt ambient floor whenever user is not actively blowing
     if (intensity === 0) {
-      this.ambientFloor = Math.min(this.ambientFloor * 0.96 + (frameMean * 1.08 + 4) * 0.04, 130);
+      this.ambientFloor = Math.min(this.ambientFloor * 0.96 + (frameMean * 1.04 + 2) * 0.04, 118);
     }
 
     const state = advanceBlowProgress(this.progress, intensity, dt, totalCandles);
