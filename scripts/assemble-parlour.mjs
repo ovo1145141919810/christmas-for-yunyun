@@ -59,30 +59,46 @@ html = replaceFirst(
   'head viewport, title & sealed heart keepsake letter',
 );
 
-// 2. GPU & Startup Performance Optimizations:
-//    - Disable redundant default-framebuffer MSAA & preserveDrawingBuffer (unlocks GPU tile discard!)
-//    - Smart DPR cap (1.25 mobile / 1.5 desktop -> cuts fragment load by 44-61%)
-//    - Half-resolution UnrealBloomPass (cuts 5-pass Gaussian bloom GPU load by 75%)
-//    - 512x512 soft 6-face fireplace cubemap shadow (cuts shadow fill rate by 75%)
+// 2. GPU & Startup Performance Optimizations (Android Chrome, WeChat X5 & iOS Safari):
+//    - Detect all mobile/tablet/WeChat environments reliably (not just CSS width)
+//    - Disable redundant default-framebuffer MSAA & preserveDrawingBuffer (unlocks TBDR tile discard!)
+//    - Smart DPR cap (1.05 mobile / 1.5 desktop -> massive fragment & 18-PointLight shader relief!)
+//    - Bake static 6-face fireplace cubemap shadow once (eliminates 360 shadow passes/sec!)
+//      and use faster hardware PCFShadowMap on mobile
+//    - 0.32x mobile / 0.5x desktop UnrealBloomPass & disable 12-tap FXAA pass on mobile Retina screens
 html = replaceExactOnce(
   html,
   `ir=new Yv({antialias:!0,powerPreference:"high-performance",preserveDrawingBuffer:!0});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,2));`,
-  `ir=new Yv({antialias:!1,powerPreference:"high-performance",preserveDrawingBuffer:!1});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,window.innerWidth<=960?1.25:1.5));`,
-  'renderer fast-clear and adaptive DPR',
+  `const __isMob=window.innerWidth<=980||/Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent);ir=new Yv({antialias:!1,powerPreference:"high-performance",preserveDrawingBuffer:!1});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,__isMob?1.05:1.5));`,
+  'renderer fast-clear and mobile/Android DPR',
+);
+
+html = replaceExactOnce(
+  html,
+  `ir.shadowMap.enabled=!0;ir.shadowMap.type=oh;`,
+  `ir.shadowMap.enabled=!0;ir.shadowMap.type=__isMob?of:oh;ir.shadowMap.autoUpdate=!1;ir.shadowMap.needsUpdate=!0;`,
+  'static baked shadowMap & mobile hardware PCF',
 );
 
 html = replaceExactOnce(
   html,
   `const SS=new Ni(new et(window.innerWidth,window.innerHeight),.235,.31,.89);`,
-  `const SS=new Ni(new et(Math.max(1,Math.floor(window.innerWidth*.5)),Math.max(1,Math.floor(window.innerHeight*.5))),.235,.31,.89);`,
-  'half-resolution UnrealBloomPass',
+  `const __bScale=__isMob?.32:.5;const SS=new Ni(new et(Math.max(1,Math.floor(window.innerWidth*__bScale)),Math.max(1,Math.floor(window.innerHeight*__bScale))),.235,.31,.89);`,
+  'adaptive mobile/desktop UnrealBloomPass resolution',
+);
+
+html = replaceExactOnce(
+  html,
+  `const vp=new ud(a5);Vr.addPass(vp);`,
+  `const vp=new ud(a5);vp.enabled=!__isMob;Vr.addPass(vp);`,
+  'disable heavy 12-tap FXAA fullscreen pass on mobile',
 );
 
 html = replaceExactOnce(
   html,
   `ir.setSize(n,t),Vr.setSize(n,t);`,
-  `ir.setSize(n,t),Vr.setSize(n,t),SS.setSize(Math.max(1,Math.floor(n*.5)),Math.max(1,Math.floor(t*.5)));`,
-  'resize half-res bloom pass',
+  `ir.setSize(n,t),Vr.setSize(n,t),SS.setSize(Math.max(1,Math.floor(n*__bScale)),Math.max(1,Math.floor(t*__bScale)));`,
+  'resize adaptive bloom pass',
 );
 
 html = replaceExactOnce(
@@ -90,6 +106,14 @@ html = replaceExactOnce(
   `is.shadow.mapSize.set(1024,1024)`,
   `is.shadow.mapSize.set(512,512)`,
   'soft 512x512 point-light cubemap shadow',
+);
+
+// Refresh baked fireplace shadow cleanly whenever user adjusts the fireplace flame slider
+html = replaceExactOnce(
+  html,
+  `ge.setFlameIntensity(e),rn("fire")`,
+  `ge.setFlameIntensity(e),ir.shadowMap.needsUpdate=!0,rn("fire")`,
+  'refresh static shadow on flame adjustment',
 );
 
 // 3. Route fireplace audio (ge.setEnabled / ge.setFlameIntensity) directly to RealisticFireAudio ("滋滋声 + 噼啪声")

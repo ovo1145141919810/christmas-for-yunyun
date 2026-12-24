@@ -188,7 +188,7 @@ export function attachLuxuryTreeDecor(
     emissive: 0x6b4712,
     emissiveIntensity: 0.42,
   });
-  const goldPearlGeo = new THREE.SphereGeometry(0.027, 8, 8);
+  const goldPearlGeo = new THREE.SphereGeometry(0.027, 6, 5);
   const goldGarlandInst = new THREE.InstancedMesh(goldPearlGeo, goldPearlMat, goldGarlandPts.length);
   goldGarlandInst.castShadow = false;
   goldGarlandInst.receiveShadow = false;
@@ -211,7 +211,7 @@ export function attachLuxuryTreeDecor(
     emissive: 0x5c1a34,
     emissiveIntensity: 0.38,
   });
-  const rosePearlGeo = new THREE.SphereGeometry(0.024, 8, 8);
+  const rosePearlGeo = new THREE.SphereGeometry(0.024, 6, 5);
   const roseGarlandInst = new THREE.InstancedMesh(rosePearlGeo, rosePearlMat, roseGarlandPts.length);
   roseGarlandInst.castShadow = false;
   roseGarlandInst.receiveShadow = false;
@@ -250,7 +250,7 @@ export function attachLuxuryTreeDecor(
     opacity: 0.84,
   });
 
-  const baubleGeo = new THREE.SphereGeometry(0.068, 12, 10);
+  const baubleGeo = new THREE.SphereGeometry(0.068, 9, 7);
   const icicleGeo = new THREE.ConeGeometry(0.022, 0.17, 6);
   icicleGeo.rotateX(Math.PI); // Point downward like dangling crystal icicles!
 
@@ -314,7 +314,7 @@ export function attachLuxuryTreeDecor(
     emissiveIntensity: 0.28,
   });
   const skirtBeadCount = 32;
-  const skirtTrim = new THREE.InstancedMesh(new THREE.SphereGeometry(0.032, 7, 7), skirtRingMat, skirtBeadCount);
+  const skirtTrim = new THREE.InstancedMesh(new THREE.SphereGeometry(0.032, 6, 5), skirtRingMat, skirtBeadCount);
   skirtTrim.castShadow = false;
   skirtTrim.receiveShadow = false;
   for (let i = 0; i < skirtBeadCount; i++) {

@@ -32,6 +32,13 @@ body {
   display: none !important;
 }
 
+/* Remove live backdrop-filter on always-visible pill so Android/WeChat/iOS compositors never blur WebGL every frame */
+#btn-restore-ui {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(18, 13, 10, 0.56) !important;
+}
+
 button,
 input[type='range'],
 #control-dock,
@@ -518,6 +525,13 @@ textarea {
 
 /* Mobile Landscape Ergonomics for christmas-parlour's native Control Dock & Table Shelf */
 @media (max-height: 480px), (max-width: 960px) {
+  #control-dock,
+  #wall-palette,
+  .yunyun-panel {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
   #wallpaper-clock {
     top: max(8px, env(safe-area-inset-top)) !important;
     left: max(14px, env(safe-area-inset-left)) !important;

@@ -138,6 +138,7 @@ export class RealisticFireAudio {
   private enabled = false;
   private intensity = 0.68;
   private isOutdoor = false;
+  private micMuted = false;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -278,6 +279,18 @@ export class RealisticFireAudio {
     this.applyParams();
   }
 
+  /** Silences hearth synth cleanly while mobile mic is capturing breath so iOS PlayAndRecord never distorts it */
+  setMicMuted(muted: boolean): void {
+    this.micMuted = muted;
+    if (!this.ctx || !this.masterGain) return;
+    if (!muted && (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted')) {
+      void this.ctx.resume().catch(() => {});
+    }
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.85, now, muted ? 0.025 : 0.32);
+  }
+
   private applyParams(): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
@@ -327,7 +340,7 @@ export class RealisticFireAudio {
    */
   private scheduleNextCrackle(): void {
     const run = (): void => {
-      if (this.enabled && !this.isOutdoor && this.intensity > 0.05 && this.ctx) {
+      if (this.enabled && !this.isOutdoor && !this.micMuted && this.intensity > 0.05 && this.ctx) {
         this.triggerWoodCrackle(1.0, 0);
         // 42% chance of a quick follow-up sizzle-snap cluster (real pine wood splitting)
         if (Math.random() < 0.42) {

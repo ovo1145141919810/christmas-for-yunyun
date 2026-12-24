@@ -231,6 +231,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     scene,
     camera,
     renderer,
+    composer,
     bloomPass,
     canvasWrap,
     Hd,
@@ -935,6 +936,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     void ensureElfLoaded();
   }, 850);
 
+  // Refresh baked fireplace cubemap shadow once all custom hero props are mounted
+  if (renderer?.shadowMap) {
+    renderer.shadowMap.needsUpdate = true;
+  }
+
   // Fade out startup loader cleanly once initial visible props are mounted
   await nextAnimFrame();
   const loaderEl = document.getElementById('yunyun-loader');
@@ -962,18 +968,47 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   let fpsTimeAccum = 0;
   let perfTier = 0; // 0 = default, 1 = dpr 1.0, 2 = dpr 0.85 + bloom off
 
+  let fireRestoreTimer: number | null = null;
+  const setFireMicSilence = (silenced: boolean, restoreDelayMs = 380): void => {
+    if (fireRestoreTimer !== null) {
+      window.clearTimeout(fireRestoreTimer);
+      fireRestoreTimer = null;
+    }
+    if (silenced) {
+      fireAudio.setMicMuted(true);
+    } else if (restoreDelayMs <= 0) {
+      fireAudio.setMicMuted(false);
+    } else {
+      fireRestoreTimer = window.setTimeout(() => {
+        fireRestoreTimer = null;
+        fireAudio.setMicMuted(false);
+      }, restoreDelayMs);
+    }
+  };
+
   /**
    * Starts microphone breath listening synchronously inside a real `click` gesture
    * so iOS Safari reliably displays the native Microphone permission prompt!
+   * Silences BGM & fire audio BEFORE opening mic to avoid iOS PlayAndRecord volume jumps & distortion.
    */
   const startCakeMicFromClick = (): void => {
     if (allCandlesOut || blowDetector.status === 'listening') return;
-    soundEngine.setMusicDuck(true);
+    soundEngine.setMicSilence(true);
+    setFireMicSilence(true);
     void blowDetector.start().then((status) => {
       if (status !== 'listening') {
-        soundEngine.setMusicDuck(false);
+        soundEngine.setMicSilence(false, 80);
+        setFireMicSilence(false, 80);
       }
     });
+  };
+
+  const releaseCakeMicAndRestoreAudio = (restoreDelayMs = 460): void => {
+    window.setTimeout(() => {
+      blowDetector.stop();
+    }, 40);
+    soundEngine.setMicSilence(false, restoreDelayMs);
+    setFireMicSilence(false, restoreDelayMs);
   };
 
   const showWishBanner = (): void => {
@@ -994,11 +1029,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   const triggerFairyEntrance = async (): Promise<void> => {
     allCandlesOut = true;
-    soundEngine.setMusicDuck(false);
-    // Defer hardware mic teardown out of this animation frame so WASAPI/CoreAudio never stalls!
-    window.setTimeout(() => {
-      blowDetector.stop();
-    }, 240);
+    // Release hardware mic off-frame immediately so Android & iOS switch back to hi-fi stereo!
+    releaseCakeMicAndRestoreAudio(480);
 
     await ensureElfLoaded();
 
@@ -1009,7 +1041,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     rn('cake');
     rn('fairy');
 
-    // Celebratory rose-gold stardust burst + smooth camera focus + single unified blessing audio
+    // Celebratory rose-gold stardust burst + smooth camera focus + hi-fi stereo blessing audio
     const worldPos = new THREE.Vector3();
     fairyWrap.getWorldPosition(worldPos);
     Pt.spawnMagicBurst(worldPos.add(new THREE.Vector3(0, 0.14, 0)), 64, 0xffd38c, 1.65);
@@ -1019,13 +1051,17 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
     renderBlessingCard(0);
     fairyPanel.classList.remove('hidden');
-    void soundEngine.playFairyVoice(() => {
-      fairyStatusEl.textContent = `${blessingIndex + 1} / ${GIFT_CONFIG.fairyBlessings.length} ✨`;
-    }).then((mode) => {
-      if (mode === 'recording') {
-        fairyStatusEl.textContent = '🎙️ 专属语音中';
-      }
-    });
+    // Wait briefly for iOS PlayAndRecord -> Stereo Playback switch before playing the blessing chime/voice
+    window.setTimeout(() => {
+      if (!allCandlesOut) return;
+      void soundEngine.playFairyVoice(() => {
+        fairyStatusEl.textContent = `${blessingIndex + 1} / ${GIFT_CONFIG.fairyBlessings.length} ✨`;
+      }).then((mode) => {
+        if (mode === 'recording') {
+          fairyStatusEl.textContent = '🎙️ 专属语音中';
+        }
+      });
+    }, 340);
   };
 
   const syncExtinguishedCount = (extinguishedCount: number): void => {
@@ -1281,24 +1317,30 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     // Pause hidden 3D pass completely while Snowletter cinema covers viewport at opacity 1
     window.__YUNYUN_PAUSE_3D__ = snowletterCinema.isBackgroundPaused();
 
-    // Adaptive FPS governor: monitors real frame pacing and steps down pixelRatio smoothly if lagging
-    if (perfTier < 2 && elapsed > 1.2) {
+    // Proactive Adaptive FPS Governor: keeps Android & iOS locked smooth near 60fps
+    if (perfTier < 2 && elapsed > 1.4) {
       fpsFrameAccum += 1;
       fpsTimeAccum += safeDt;
-      if (fpsTimeAccum >= 2.2) {
+      if (fpsTimeAccum >= 1.8) {
         const avgFps = fpsFrameAccum / fpsTimeAccum;
-        if (avgFps < 32 && perfTier === 0) {
+        if (avgFps < 48 && perfTier === 0) {
           perfTier = 1;
-          renderer.setPixelRatio(1);
+          const nextDpr = Math.min(renderer.getPixelRatio(), 0.92);
+          renderer.setPixelRatio(nextDpr);
+          composer?.setPixelRatio?.(nextDpr);
           if (bloomPass) {
             bloomPass.setSize(
-              Math.max(1, Math.floor(window.innerWidth * 0.4)),
-              Math.max(1, Math.floor(window.innerHeight * 0.4)),
+              Math.max(1, Math.floor(window.innerWidth * 0.25)),
+              Math.max(1, Math.floor(window.innerHeight * 0.25)),
             );
           }
-        } else if (avgFps < 20 && perfTier === 1) {
+        } else if (avgFps < 34 && perfTier === 1) {
           perfTier = 2;
-          renderer.setPixelRatio(0.85);
+          renderer.setPixelRatio(0.8);
+          composer?.setPixelRatio?.(0.8);
+          if (bloomPass) {
+            bloomPass.enabled = false;
+          }
         }
         fpsFrameAccum = 0;
         fpsTimeAccum = 0;
@@ -1335,12 +1377,9 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       return;
     }
 
-    // Sync fairy overlay visibility & cleanly release mic + restore music when leaving cake view
+    // Sync fairy overlay visibility & cleanly release mic + restore hi-fi stereo audio when leaving cake view
     if (prevDetailView === 'cake' && ct.detailView !== 'cake') {
-      soundEngine.setMusicDuck(false);
-      if (blowDetector.status === 'listening') {
-        blowDetector.stop();
-      }
+      releaseCakeMicAndRestoreAudio(460);
     }
     prevDetailView = ct.detailView ?? null;
 

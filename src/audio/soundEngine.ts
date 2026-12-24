@@ -166,6 +166,9 @@ export class ChristmasSoundEngine {
   private mp3SourceNode: MediaElementAudioSourceNode | null = null;
   private mp3GainNode: GainNode | null = null;
   private mp3PlaybackStarted = false;
+  private micSilenced = false;
+  private micMuteTimer: number | null = null;
+  private micRestoreTimer: number | null = null;
 
   // Fairy voice player
   private voiceAudio: HTMLAudioElement | null = null;
@@ -200,16 +203,70 @@ export class ChristmasSoundEngine {
     return this.ctx;
   }
 
-  /** Softly ducks music volume while microphone is listening for candle blowing or fairy speaks */
+  /** Softly ducks music volume while fairy speaks */
   setMusicDuck(ducked: boolean): void {
     this.musicDucked = ducked;
     this.applyMp3Gain();
   }
 
-  private applyMp3Gain(): void {
-    const target = this.fairySpeaking || this.musicDucked ? 0.18 : 0.78;
+  /**
+   * Completely silences background music while the microphone is open (preventing iOS
+   * PlayAndRecord voice-call loudness spikes & tinny mono audio distortion), then smoothly
+   * fades back to crisp hi-fi stereo once the mic releases and iOS exits PlayAndRecord.
+   */
+  setMicSilence(silenced: boolean, restoreDelayMs = 380): void {
+    if (this.micMuteTimer !== null) {
+      window.clearTimeout(this.micMuteTimer);
+      this.micMuteTimer = null;
+    }
+    if (this.micRestoreTimer !== null) {
+      window.clearTimeout(this.micRestoreTimer);
+      this.micRestoreTimer = null;
+    }
+
+    if (silenced) {
+      this.micSilenced = true;
+      if (this.mp3GainNode && this.ctx) {
+        const now = this.ctx.currentTime;
+        this.mp3GainNode.gain.cancelScheduledValues(now);
+        this.mp3GainNode.gain.setTargetAtTime(0, now, 0.02);
+      } else if (this.mp3Audio) {
+        this.mp3Audio.volume = 0;
+      }
+      if (this.mp3Audio) {
+        this.mp3Audio.muted = true;
+      }
+      return;
+    }
+
+    const restore = (): void => {
+      this.micRestoreTimer = null;
+      this.micSilenced = false;
+      if (this.ctx && (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted')) {
+        void this.ctx.resume().catch(() => {});
+      }
+      if (this.mp3Audio) {
+        this.mp3Audio.muted = false;
+        if (this.musicPlaying && this.mp3Audio.paused) {
+          void this.mp3Audio.play().catch(() => {});
+        }
+      }
+      this.applyMp3Gain(0.32);
+    };
+
+    if (restoreDelayMs <= 0) {
+      restore();
+    } else {
+      this.micRestoreTimer = window.setTimeout(restore, restoreDelayMs);
+    }
+  }
+
+  private applyMp3Gain(timeConstant = 0.14): void {
+    const target = this.micSilenced ? 0 : this.fairySpeaking || this.musicDucked ? 0.18 : 0.78;
     if (this.mp3GainNode && this.ctx) {
-      this.mp3GainNode.gain.setTargetAtTime(target, this.ctx.currentTime, 0.14);
+      const now = this.ctx.currentTime;
+      this.mp3GainNode.gain.cancelScheduledValues(now);
+      this.mp3GainNode.gain.setTargetAtTime(target, now, timeConstant);
     } else if (this.mp3Audio) {
       this.mp3Audio.volume = target;
     }
@@ -416,8 +473,8 @@ export class ChristmasSoundEngine {
     const beatSec = 60 / score.bpm;
     const dur = step.beats * beatSec;
 
-    // Duck music slightly while fairy speaks or user is blowing cake candles into the mic
-    const gainScale = this.fairySpeaking || this.musicDucked ? 0.22 : 1.0;
+    // Duck music slightly while fairy speaks; mute completely while mic is open
+    const gainScale = this.micSilenced ? 0 : this.fairySpeaking || this.musicDucked ? 0.22 : 1.0;
     if (step.midi > 0) {
       this.playWarmCelesta(midiToFreq(step.midi), dur * 1.15, 0.16 * gainScale);
     }

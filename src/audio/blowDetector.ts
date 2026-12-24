@@ -303,8 +303,8 @@ export class MicrophoneBlowDetector {
     this.progress = state.progress;
     if (state.completed) {
       this.status = 'completed';
-      // Defer hardware mic teardown out of requestAnimationFrame to avoid WASAPI/CoreAudio UI stalls
-      window.setTimeout(() => this.stop(false), 240);
+      // Release mic off-frame quickly so iOS exits PlayAndRecord back to hi-fi stereo with zero rAF stall
+      window.setTimeout(() => this.stop(false), 40);
     }
     return { intensity, state };
   }

@@ -72,6 +72,12 @@ describe('soundEngine helpers', () => {
       expect(playMock).toHaveBeenCalledTimes(2);
       expect(engine.isAudioUnlocked()).toBe(true);
 
+      // Silencing during iOS mic capture mutes without pausing/dropping the unlocked track
+      engine.setMicSilence(true);
+      expect(engine.isMusicPlaying()).toBe(true);
+      engine.setMicSilence(false, 0);
+      expect(engine.isAudioUnlocked()).toBe(true);
+
       engine.stopSpeakerMusic();
       expect(pauseMock).toHaveBeenCalled();
     } finally {
