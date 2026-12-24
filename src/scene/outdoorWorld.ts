@@ -79,10 +79,9 @@ export class DoubleTapDetector {
 export interface OutdoorWorldApi {
   group: any;
   cabinHitbox: any;
-  skyHitbox: any;
   setActive: (active: boolean) => void;
   setCabinWallColor: (hexColor: number) => void;
-  summonSleighNow: () => void;
+  getSleighProgress: () => number;
   update: (
     elapsed: number,
     dt: number,
@@ -580,7 +579,7 @@ export function createOutdoorWinterWorld(
     return { mesh, mat, phase: idx / 8 };
   });
 
-  // Cabin double-click hitbox (returns indoors!)
+  // Cabin double-click hitbox (returns indoors without showing outdoor prompt tooltips)
   const cabinHitbox = new THREE.Mesh(
     new THREE.BoxGeometry(3.95, 4.4, 3.45),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
@@ -588,21 +587,9 @@ export function createOutdoorWinterWorld(
   cabinHitbox.position.set(0, 2.1, 0.1);
   cabinHitbox.userData.interact = {
     type: 'cabin_return',
-    label: '🏠 双击圣诞小屋返回温暖室内',
+    label: '',
   };
   cabinGroup.add(cabinHitbox);
-
-  // Sky hitbox (single-click outdoors summons Santa!)
-  const skyHitbox = new THREE.Mesh(
-    new THREE.PlaneGeometry(50, 22),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
-  );
-  skyHitbox.position.set(0, 8.0, -16.5);
-  skyHitbox.userData.interact = {
-    type: 'outdoor_sky',
-    label: '✨ 单击极光夜空呼唤圣诞老人 · 双击小屋回家',
-  };
-  root.add(skyHitbox);
 
   // 6. Dynamic Animated 3D Santa Claus & 4-Reindeer Sleigh (EXACT same n8 model as indoor!)
   const { sleighGroup, animateSleigh } = createSleigh(root);
@@ -687,7 +674,6 @@ export function createOutdoorWinterWorld(
   return {
     group: root,
     cabinHitbox,
-    skyHitbox,
     setActive(on: boolean) {
       active = on;
       root.visible = on;
@@ -698,8 +684,8 @@ export function createOutdoorWinterWorld(
     setCabinWallColor(hexColor: number) {
       cabinWallMat.color.setHex(hexColor);
     },
-    summonSleighNow() {
-      sleighCycle = 0.12;
+    getSleighProgress() {
+      return sleighCycle;
     },
     update(elapsed, dt, camera, pointerNDC, orbitYaw, orbitPitch) {
       if (!active) return;

@@ -23,15 +23,20 @@ body {
   width: 100% !important;
   height: 100% !important;
   display: block;
+  cursor: pointer;
+}
+
+/* Keep close-up detail views clean: never display return-to-panorama button or tabletop element switcher bar */
+#btn-exit-table,
+#table-shelf {
+  display: none !important;
 }
 
 button,
 input[type='range'],
 #control-dock,
-#table-shelf,
 #wall-palette,
 .yunyun-panel,
-#yunyun-outdoor-bar,
 #yunyun-portrait-guide {
   touch-action: manipulation !important;
 }
@@ -107,44 +112,134 @@ textarea {
   opacity: 1;
 }
 
-/* Outdoor Aurora World Floating Top-Right Bar (keeps center aurora & Santa sky 100% unobstructed!) */
-#yunyun-outdoor-bar {
+/* Outdoor Aurora World Fireworks Additive Canvas Layer */
+#yunyun-fireworks-canvas {
   position: fixed;
-  top: max(10px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right));
-  left: auto;
-  transform: none;
-  z-index: 48;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(10, 19, 32, 0.72);
-  border: 1px solid rgba(128, 228, 208, 0.42);
-  backdrop-filter: blur(12px);
-  color: #e9f8f5;
-  font-size: 11.5px;
-  white-space: nowrap;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 42;
+  pointer-events: none;
 }
 
-#yunyun-outdoor-bar.hidden {
+/* Delicate luminous charging ring when long-pressing the outdoor sky */
+#yunyun-longpress-ring {
+  position: fixed;
+  width: 66px;
+  height: 66px;
+  margin-left: -33px;
+  margin-top: -33px;
+  border-radius: 50%;
+  border: 2px solid rgba(190, 232, 255, 0.85);
+  box-shadow:
+    0 0 18px rgba(138, 214, 255, 0.72),
+    inset 0 0 12px rgba(255, 236, 178, 0.55);
+  z-index: 45;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.35);
+  transition: opacity 0.14s ease;
+}
+
+#yunyun-longpress-ring.charging {
+  opacity: 1;
+  animation: yunyunLongPressCharge 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes yunyunLongPressCharge {
+  0% {
+    transform: scale(0.35);
+    border-color: rgba(190, 232, 255, 0.65);
+  }
+  100% {
+    transform: scale(1.22);
+    border-color: rgba(255, 238, 186, 0.98);
+  }
+}
+
+/* Snowletter Dynamic Silver Fir Christmas Tree Cinema Overlay */
+#yunyun-snowletter-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  background: #02050d;
+  opacity: 0;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+#yunyun-snowletter-overlay.hidden {
   display: none !important;
+  pointer-events: none;
 }
 
-#yunyun-outdoor-bar button {
-  padding: 4px 10px;
+#yunyun-snowletter-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.yunyun-snowletter-greeting {
+  position: absolute;
+  pointer-events: none;
+  right: max(4.3%, env(safe-area-inset-right));
+  bottom: max(4.6%, env(safe-area-inset-bottom));
+  text-align: right;
+  color: #fffaee;
+  text-shadow: 0 0 15px #95abd0, 0 1px 5px #152038;
+  opacity: 0;
+}
+
+.yunyun-snowletter-greeting h1 {
+  font: clamp(40px, 5.8vw, 110px) / 0.94 "Edwardian Script ITC", "Kunstler Script", "Snell Roundhand",
+    "Apple Chancery", "URW Chancery L", Georgia, cursive;
+  margin: 0;
+  font-weight: 400;
+}
+
+.yunyun-snowletter-greeting p {
+  font: 10.5px / 1.4 Georgia, serif;
+  letter-spacing: 0.46em;
+  margin: 9px 0 0;
+  color: #c3cfe1;
+}
+
+@media (max-aspect-ratio: 4/5) {
+  .yunyun-snowletter-greeting {
+    right: 0;
+    width: 100%;
+    text-align: center;
+    bottom: max(5.2%, env(safe-area-inset-bottom));
+  }
+  .yunyun-snowletter-greeting h1 {
+    font-size: clamp(46px, 12.5vw, 82px);
+  }
+}
+
+/* Subtle iOS-only ghost pill beside 交互菜单 to grant iOS motion sensor permission in 1 tap */
+#yunyun-ios-gyro-pill {
+  position: fixed;
+  right: max(116px, calc(env(safe-area-inset-right) + 114px));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 26;
+  padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 214, 150, 0.45);
-  background: rgba(255, 208, 142, 0.18);
-  color: #fff6e4;
+  border: 1px solid rgba(255, 224, 176, 0.34);
+  background: rgba(16, 20, 22, 0.56);
+  backdrop-filter: blur(10px);
+  color: rgba(250, 238, 220, 0.88);
   font-size: 11.5px;
   cursor: pointer;
+  letter-spacing: 0.03em;
+  transition: opacity 0.25s ease, transform 0.15s ease;
 }
 
-#yunyun-outdoor-bar button:active {
+#yunyun-ios-gyro-pill:active {
   transform: scale(0.95);
+}
+
+#yunyun-ios-gyro-pill.hidden {
+  display: none !important;
 }
 
 /* Left-docked Cake Blowing Panel (never blocks cake, Cinnamoroll, or anime-boy elf!) */

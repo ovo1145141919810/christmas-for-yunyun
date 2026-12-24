@@ -180,29 +180,37 @@ html = replaceExactOnce(
   'table overview camera Sd',
 );
 
-// Default interactive control menu closed on page entry, while keeping 3D prop interactions,
-// clock, exit-closeup button, and cake/blessing panels 100% accessible even while menu is closed!
+// Default interactive control menu closed on page entry, and keep detail-view return button (#btn-exit-table)
+// and element switcher bar (#table-shelf) permanently hidden so close-up detail views stay clean and unobstructed!
 html = replaceExactOnce(
   html,
   `function yl(n){ct.cleanMode=n,gp(),Md.hidden=n,wd.classList.toggle("hidden-clock",n||!!ct.detailView||!ct.clockVisible),Td.classList.toggle("hidden",n||!ct.detailView),TS.classList.toggle("hidden-ui",n),Sp.classList.toggle("hidden",!n),n&&jd.classList.add("hidden")}qS.addEventListener("click",()=>yl(!0));Sp.addEventListener("click",()=>yl(!1));(document.documentElement.dataset.wallpaper==="true"||new URLSearchParams(location.search).get("wallpaper")==="1")&&yl(!0);`,
-  `function yl(n){ct.cleanMode=n,gp(),Md.hidden=n,wd.classList.toggle("hidden-clock",!!ct.detailView||!ct.clockVisible),Td.classList.toggle("hidden",!ct.detailView),TS.classList.toggle("hidden-ui",n),Sp.classList.toggle("hidden",!n),n&&jd.classList.add("hidden")}qS.addEventListener("click",()=>yl(!0));Sp.addEventListener("click",()=>yl(!1));yl(!0);`,
-  'default close interactive menu while keeping 3D prop interactions active',
+  `function yl(n){ct.cleanMode=n,gp(),Md.hidden=n,wd.classList.toggle("hidden-clock",!!ct.detailView||!ct.clockVisible),Td.classList.add("hidden"),TS.classList.toggle("hidden-ui",n),Sp.classList.toggle("hidden",!n),n&&jd.classList.add("hidden")}qS.addEventListener("click",()=>yl(!0));Sp.addEventListener("click",()=>yl(!1));yl(!0);`,
+  'default close interactive menu while keeping detail return bar hidden',
 );
 
-// Keep #btn-exit-table and #wallpaper-clock working in Ai() even when bottom control menu is closed!
+// Keep #btn-exit-table permanently hidden when opening any detail element (tap empty area or ESC to return)
 html = replaceExactOnce(
   html,
   `wd.classList.toggle("hidden-clock",!!n||ct.cleanMode||!ct.clockVisible),Td.classList.toggle("hidden",!n||ct.cleanMode),gp()`,
-  `wd.classList.toggle("hidden-clock",!!n||!ct.clockVisible),Td.classList.toggle("hidden",!n),gp()`,
-  'keep exit-table button visible in Ai() when menu is closed',
+  `wd.classList.toggle("hidden-clock",!!n||!ct.clockVisible),Td.classList.add("hidden"),gp()`,
+  'keep exit-table button hidden in Ai()',
 );
 
-// Keep #table-shelf visible whenever zoomed into a tabletop prop (even when bottom control menu is closed)
+// Keep #table-shelf permanently hidden when opening any detail element
 html = replaceExactOnce(
   html,
   `G0.hidden=ct.cleanMode||!(n==="table"||R0[n]);`,
-  `G0.hidden=!(n==="table"||R0[n]);`,
-  'keep table-shelf active in close-up views when menu is closed',
+  `G0.hidden=!0;`,
+  'keep table-shelf hidden in detail views',
+);
+
+// Suppress hover tooltip boxes while in outdoor aurora view or when an interactable has an empty label
+html = replaceExactOnce(
+  html,
+  `e&&(e.type!=="loveletter"||jp.dataset.mode==="sealed")?(Os.classList.add("pointer"),fr.textContent=e.label,fr.style.left=\`\${n.clientX}px\`,fr.style.top=\`\${n.clientY}px\`,fr.classList.remove("hidden")):(Os.classList.remove("pointer"),fr.classList.add("hidden"))`,
+  `e&&e.label&&!window.__YUNYUN_OUTDOOR_ACTIVE__&&(e.type!=="loveletter"||jp.dataset.mode==="sealed")?(Os.classList.add("pointer"),fr.textContent=e.label,fr.style.left=\`\${n.clientX}px\`,fr.style.top=\`\${n.clientY}px\`,fr.classList.remove("hidden")):(Os.classList.remove("pointer"),fr.classList.add("hidden"))`,
+  'suppress outdoor hover tooltip boxes',
 );
 
 // Update bell toast guard so toasts still show gently when interacting with 3D props while menu is closed
@@ -229,11 +237,11 @@ html = replaceExactOnce(
 );
 
 // 6. Guard Gp() indoor animations & camera when outdoor aurora world is active (locked 60fps outdoors!),
-//    and expose full bridge on window.__PARLOUR__
+//    pause hidden 3D rendering while Snowletter cinema covers screen, and expose full bridge on window.__PARLOUR__
 html = replaceExactOnce(
   html,
   `function Gp(){requestAnimationFrame(Gp);const n=Math.min(sh.getDelta(),.05),t=sh.elapsedTime;`,
-  `function Gp(){requestAnimationFrame(Gp);const n=Math.min(sh.getDelta(),.05),t=sh.elapsedTime;if(window.__YUNYUN_OUTDOOR_ACTIVE__){ct.orbitYaw+=(ct.targetYaw-ct.orbitYaw)*Math.min(1,n*4.5);ct.orbitPitch+=(ct.targetPitch-ct.orbitPitch)*Math.min(1,n*4.5);Zr.enabled=!1;window.__YUNYUN_TICK__?.(t,n);Vr.render();return}`,
+  `function Gp(){requestAnimationFrame(Gp);const n=Math.min(sh.getDelta(),.05),t=sh.elapsedTime;if(window.__YUNYUN_PAUSE_3D__)return;if(window.__YUNYUN_OUTDOOR_ACTIVE__){ct.orbitYaw+=(ct.targetYaw-ct.orbitYaw)*Math.min(1,n*4.5);ct.orbitPitch+=(ct.targetPitch-ct.orbitPitch)*Math.min(1,n*4.5);Zr.enabled=!1;window.__YUNYUN_TICK__?.(t,n);Vr.render();return}`,
   'Gp outdoor fast-path camera and culling guard',
 );
 

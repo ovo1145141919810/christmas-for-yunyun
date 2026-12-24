@@ -643,4 +643,78 @@ export class ChristmasSoundEngine {
     osc.start(now);
     osc.stop(now + 1.2);
   }
+
+  playFireworkLaunchSfx(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.28);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const p = i / len;
+      data[i] = (Math.random() * 2 - 1) * Math.sin(p * Math.PI) * (0.4 + 0.6 * p);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(650, now);
+    filt.frequency.exponentialRampToValueAtTime(2400, now + 0.26);
+    filt.Q.value = 3.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.28);
+    src.connect(filt).connect(g).connect(this.masterGain);
+    src.start(now);
+  }
+
+  playFireworkBurstSfx(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    // Warm distant sky thump
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145 + Math.random() * 45, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.24);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.16, now);
+    subGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.28);
+    sub.connect(subGain).connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.3);
+
+    // Sparkling crackle tail
+    const len = Math.floor(ctx.sampleRate * 0.52);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const p = i / len;
+      const env = Math.pow(1 - p, 2.2);
+      const crackle = Math.random() < 0.08 ? 2.4 : 0.65;
+      data[i] = (Math.random() * 2 - 1) * env * crackle;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 2600 + Math.random() * 1100;
+    hp.Q.value = 0.9;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.14, now);
+    nGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.52);
+    src.connect(hp).connect(nGain).connect(this.masterGain);
+    src.start(now);
+  }
+
+  playSnowletterStarChime(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const chord = [72, 79, 84, 88, 91, 96];
+    chord.forEach((m, idx) => {
+      window.setTimeout(() => this.playWarmCelesta(midiToFreq(m), 1.8, 0.12), idx * 75);
+    });
+  }
 }

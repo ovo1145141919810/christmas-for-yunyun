@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { mapDeviceOrientationToParallax } from '../src/ui/gyroParallax';
+import {
+  computeDeviceScreenQuaternion,
+  computeRelativeScreenAnglesDeg,
+  mapDeviceOrientationToParallax,
+  mapRelativeScreenAnglesToParallax,
+} from '../src/ui/gyroParallax';
 
 describe('Mobile gyroscope 3D camera parallax mapping', () => {
   it('returns zero inside gentle holding deadzone', () => {
@@ -30,5 +35,31 @@ describe('Mobile gyroscope 3D camera parallax mapping', () => {
     const p = mapDeviceOrientationToParallax(58, 14, 0, 45, 0);
     expect(p.x).toBeGreaterThan(0.4);
     expect(p.y).toBeGreaterThan(0.4);
+  });
+
+  it('handles upright 90-degree landscape phone rotation via 3D quaternions without gimbal lock', () => {
+    // Phone held upright in landscape-left (screenAngle=90, gamma=-80 near vertical)
+    const neutral = computeDeviceScreenQuaternion(90, 0, -80, 90);
+    // Slightly rotate phone horizontally (yaw by 10 degrees)
+    const rotated = computeDeviceScreenQuaternion(100, 0, -80, 90);
+    const rel = computeRelativeScreenAnglesDeg(neutral, rotated);
+
+    expect(Math.abs(rel.yawDeg)).toBeGreaterThan(8);
+    expect(Math.abs(rel.yawDeg)).toBeLessThan(12);
+
+    const parallax = mapRelativeScreenAnglesToParallax(rel.pitchDeg, rel.yawDeg, rel.rollDeg);
+    expect(Math.abs(parallax.x)).toBeGreaterThan(0.5);
+    expect(Math.abs(parallax.x)).toBeLessThanOrEqual(1);
+  });
+
+  it('maps upright landscape pitch tilt cleanly without leaking into horizontal parallax', () => {
+    const neutral = computeDeviceScreenQuaternion(90, 0, -70, 90);
+    const tiltedUp = computeDeviceScreenQuaternion(90, 0, -82, 90);
+    const rel = computeRelativeScreenAnglesDeg(neutral, tiltedUp);
+
+    expect(Math.abs(rel.pitchDeg)).toBeGreaterThan(10);
+    const parallax = mapRelativeScreenAnglesToParallax(rel.pitchDeg, rel.yawDeg, rel.rollDeg);
+    expect(Math.abs(parallax.y)).toBeGreaterThan(0.6);
+    expect(Math.abs(parallax.x)).toBeLessThan(0.15);
   });
 });

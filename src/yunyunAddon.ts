@@ -14,12 +14,20 @@ import {
   type LuxuryTreeDecorApi,
 } from './scene/luxuryTreeDecor';
 import {
+  createOutdoorFireworksLayer,
+  type OutdoorFireworksLayer,
+} from './scene/outdoorFireworks';
+import {
   DoubleTapDetector,
   createOutdoorWinterWorld,
   type OutdoorWorldApi,
 } from './scene/outdoorWorld';
+import {
+  createSnowletterCinema,
+  type SnowletterCinemaApi,
+} from './scene/snowletterCinema';
 import { PinkBowBurst3D } from './scene/treeBowBurst3D';
-import { GyroParallaxController } from './ui/gyroParallax';
+import { GyroParallaxController, needsIosMotionPermission } from './ui/gyroParallax';
 import { shouldShowPortraitHint } from './ui/viewport';
 
 interface ParlourBridge {
@@ -61,6 +69,7 @@ declare global {
     __PARLOUR__?: ParlourBridge;
     __YUNYUN_FIRE_AUDIO__?: RealisticFireAudio;
     __YUNYUN_OUTDOOR_ACTIVE__?: boolean;
+    __YUNYUN_PAUSE_3D__?: boolean;
     __YUNYUN_TREE_BURST__?: () => void;
     __YUNYUN_CLICK__?: (interact: { type: string; isTableProp?: boolean }, point: any) => void;
     __YUNYUN_TICK__?: (elapsed: number, dt: number) => void;
@@ -70,6 +79,9 @@ declare global {
       relightCandles: () => void;
       enterOutdoorWorld: () => void;
       exitOutdoorWorld: () => void;
+      launchOutdoorFirework: (x?: number, y?: number) => void;
+      triggerSnowletterCinema: () => boolean;
+      stopSnowletterCinema: () => void;
       getState: () => Record<string, unknown>;
     };
   }
@@ -257,16 +269,12 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     clockEl.appendChild(badge);
   }
 
-  // Mount left-docked overlays, portrait guide, starry world veil & outdoor bar
+  // Mount overlays, portrait guide, starry world veil, long-press ring & iOS gyro trigger
   const overlayHost = document.createElement('div');
   overlayHost.innerHTML = `
     <div id="yunyun-world-veil" aria-hidden="true"></div>
-
-    <div id="yunyun-outdoor-bar" class="hidden" role="status">
-      <span>🌌 窗外极光雪夜 · 双击小屋回到室内</span>
-      <button id="btn-yunyun-call-santa" type="button">🦌 呼唤圣诞老人</button>
-      <button id="btn-yunyun-return-indoor" type="button">🏠 回到小屋</button>
-    </div>
+    <div id="yunyun-longpress-ring" aria-hidden="true"></div>
+    <button id="yunyun-ios-gyro-pill" class="hidden" type="button" title="开启手机陀螺仪视角">🧭 体感视角</button>
 
     <div id="yunyun-wish-banner" role="status" aria-live="polite">
       ✨ 愿望成真 · 专属圣诞祝福送给 ${GIFT_CONFIG.recipientName} ✨
@@ -316,9 +324,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   document.body.appendChild(overlayHost);
 
   const worldVeil = document.getElementById('yunyun-world-veil')!;
-  const outdoorBar = document.getElementById('yunyun-outdoor-bar')!;
-  const btnCallSanta = document.getElementById('btn-yunyun-call-santa') as HTMLButtonElement;
-  const btnReturnIndoor = document.getElementById('btn-yunyun-return-indoor') as HTMLButtonElement;
+  const longPressRing = document.getElementById('yunyun-longpress-ring')!;
+  const iosGyroPill = document.getElementById('yunyun-ios-gyro-pill') as HTMLButtonElement;
 
   const wishBanner = document.getElementById('yunyun-wish-banner')!;
   const cakePanel = document.getElementById('yunyun-cake-panel')!;
@@ -369,7 +376,23 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     createSleigh,
   );
   Pt.interactables.push(outdoorWorld.cabinHitbox);
-  Pt.interactables.push(outdoorWorld.skyHitbox);
+
+  const fireworksLayer: OutdoorFireworksLayer = createOutdoorFireworksLayer(() => {
+    soundEngine.playFireworkBurstSfx();
+  });
+
+  const snowletterCinema: SnowletterCinemaApi = createSnowletterCinema({
+    recipientName: GIFT_CONFIG.recipientName,
+    onStarIgnite: () => {
+      soundEngine.playSnowletterStarChime();
+    },
+    onBackgroundPauseChange: (paused) => {
+      window.__YUNYUN_PAUSE_3D__ = paused;
+    },
+    onComplete: () => {
+      window.__YUNYUN_PAUSE_3D__ = false;
+    },
+  });
 
   // Sync outdoor cabin wall color whenever user switches wall palette swatch!
   const WALL_CABIN_HEX: Record<string, number> = {
@@ -392,6 +415,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     worldTransitionLock = true;
     soundEngine.unlock();
     document.getElementById('hover-tip')?.classList.add('hidden');
+    document.getElementById('toast')?.classList.add('hidden');
     worldVeil.classList.add('active');
 
     window.setTimeout(() => {
@@ -409,15 +433,19 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         if (burstPool) burstPool.group.visible = false;
         outdoorWorld.setActive(true);
         fireAudio.setOutdoorMode(true);
-        outdoorBar.classList.remove('hidden');
         cakePanel.classList.add('hidden');
         fairyPanel.classList.add('hidden');
+        document.getElementById('toast')?.classList.add('hidden');
+        document.getElementById('hover-tip')?.classList.add('hidden');
         if (controlDock) controlDock.style.opacity = '0.78';
         if (wallPalette) wallPalette.style.display = 'none';
         ge?.playBellJingle?.();
         rn('window');
-        He('🌌 欢迎来到窗外的极光雪夜！抬头看圣诞老人正驾着雪橇飞过，双击小屋返回室内～', 3600);
       } else {
+        cancelOutdoorLongPress();
+        fireworksLayer.clear();
+        snowletterCinema.stop();
+        window.__YUNYUN_PAUSE_3D__ = false;
         outdoorWorld.setActive(false);
         for (const ch of indoorSceneChildren) {
           if (ch.userData.__prevVis !== undefined) {
@@ -429,7 +457,6 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         // Keep indoor aurora strictly consistent with the outdoor aurora night sky!
         ct.weatherMode = savedIndoorWeather === 1 ? 2 : 2;
         fireAudio.setOutdoorMode(false);
-        outdoorBar.classList.add('hidden');
         if (controlDock) controlDock.style.opacity = '';
         if (wallPalette) wallPalette.style.display = '';
         ge?.playSparkleChime?.(true);
@@ -443,26 +470,66 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }, 280);
   };
 
-  btnReturnIndoor.addEventListener('click', () => setWorldMode(false));
-  btnCallSanta.addEventListener('click', () => {
-    soundEngine.unlock();
-    outdoorWorld.summonSleighNow();
-    ge?.playBellJingle?.();
-    He('🦌 叮叮当！圣诞老人正从极光深处加速向你飞来～', 2400);
-  });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && outdoorActive) {
-      setWorldMode(false);
+      if (snowletterCinema.isPlaying()) {
+        snowletterCinema.stop();
+        window.__YUNYUN_PAUSE_3D__ = false;
+      } else {
+        setWorldMode(false);
+      }
     }
   });
 
+  // Outdoor gesture state:
+  // - Double-click / double-tap cabin -> return indoors
+  // - Short tap anywhere outdoors (not cabin double-tap) -> launch fireworks (Santa never resets!)
+  // - Long-press outdoors (>= 560ms stillness) -> fade to dark twilight + Snowletter dynamic silver fir tree -> fade back
+  let longPressChargeTimer: number | null = null;
+  let longPressTriggerTimer: number | null = null;
+  let longPressActivePointerId: number | null = null;
+  let longPressStartX = 0;
+  let longPressStartY = 0;
+  let longPressStartAt = 0;
+  let longPressMoved = false;
+  let longPressFired = false;
+
+  const cancelOutdoorLongPress = (): void => {
+    if (longPressChargeTimer !== null) {
+      window.clearTimeout(longPressChargeTimer);
+      longPressChargeTimer = null;
+    }
+    if (longPressTriggerTimer !== null) {
+      window.clearTimeout(longPressTriggerTimer);
+      longPressTriggerTimer = null;
+    }
+    longPressActivePointerId = null;
+    longPressRing.classList.remove('charging');
+  };
+
+  const launchOutdoorFireworkAt = (clientX: number, clientY: number): void => {
+    if (!outdoorActive || snowletterCinema.isPlaying()) return;
+    soundEngine.unlock();
+    soundEngine.playFireworkLaunchSfx();
+    fireworksLayer.launchAt(clientX, clientY);
+  };
+
+  const triggerSnowletterFromOutdoor = (): boolean => {
+    if (!outdoorActive || snowletterCinema.isPlaying()) return false;
+    soundEngine.unlock();
+    fireworksLayer.clear();
+    return snowletterCinema.start();
+  };
+
   // Double-click (desktop) & double-tap (mobile touch) on arched window -> outdoor; on cabin -> indoor
   const handleCanvasDoubleGesture = (clientX: number, clientY: number): void => {
+    if (snowletterCinema.isPlaying()) return;
     const hit = Hd(clientX, clientY);
     const type = hit?.object?.userData?.interact?.type as string | undefined;
     if (!outdoorActive && type === 'window') {
       setWorldMode(true);
     } else if (outdoorActive && type === 'cabin_return') {
+      cancelOutdoorLongPress();
       setWorldMode(false);
     }
   };
@@ -472,16 +539,73 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     handleCanvasDoubleGesture(ev.clientX, ev.clientY);
   });
 
+  canvasWrap.addEventListener('pointerdown', (ev) => {
+    if (!outdoorActive || snowletterCinema.isPlaying()) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    cancelOutdoorLongPress();
+    longPressActivePointerId = ev.pointerId;
+    longPressStartX = ev.clientX;
+    longPressStartY = ev.clientY;
+    longPressStartAt = performance.now();
+    longPressMoved = false;
+    longPressFired = false;
+
+    longPressChargeTimer = window.setTimeout(() => {
+      if (longPressActivePointerId !== ev.pointerId || longPressMoved || !outdoorActive) return;
+      longPressRing.style.left = `${longPressStartX}px`;
+      longPressRing.style.top = `${longPressStartY}px`;
+      longPressRing.classList.remove('charging');
+      void longPressRing.offsetWidth;
+      longPressRing.classList.add('charging');
+    }, 150);
+
+    longPressTriggerTimer = window.setTimeout(() => {
+      if (longPressActivePointerId !== ev.pointerId || longPressMoved || !outdoorActive) return;
+      longPressFired = true;
+      cancelOutdoorLongPress();
+      triggerSnowletterFromOutdoor();
+    }, 580);
+  });
+
+  window.addEventListener('pointermove', (ev) => {
+    if (longPressActivePointerId !== ev.pointerId) return;
+    if (Math.hypot(ev.clientX - longPressStartX, ev.clientY - longPressStartY) > 16) {
+      longPressMoved = true;
+      cancelOutdoorLongPress();
+    }
+  });
+
+  window.addEventListener('pointercancel', (ev) => {
+    if (longPressActivePointerId === ev.pointerId) {
+      cancelOutdoorLongPress();
+    }
+  });
+
   canvasWrap.addEventListener('pointerup', (ev) => {
-    // Only run manual double-tap detection for touch/pen pointers (mouse uses native dblclick cleanly)
-    if (ev.pointerType === 'mouse') return;
+    const wasLongPress = longPressFired;
+    const heldMs = performance.now() - longPressStartAt;
+    const movedDist = Math.hypot(ev.clientX - longPressStartX, ev.clientY - longPressStartY);
+    if (longPressActivePointerId === ev.pointerId) {
+      cancelOutdoorLongPress();
+    }
+    if (wasLongPress || snowletterCinema.isPlaying()) return;
+
     const hit = Hd(ev.clientX, ev.clientY);
     const type = hit?.object?.userData?.interact?.type as string | undefined;
-    if (!type) return;
-    if ((type === 'window' && !outdoorActive) || (type === 'cabin_return' && outdoorActive)) {
-      if (doubleTap.recordTap(type, ev.clientX, ev.clientY, performance.now())) {
-        handleCanvasDoubleGesture(ev.clientX, ev.clientY);
+
+    // Touch double-tap detection for indoor window -> outdoor & outdoor cabin -> indoor
+    if (ev.pointerType !== 'mouse' && type) {
+      if ((type === 'window' && !outdoorActive) || (type === 'cabin_return' && outdoorActive)) {
+        if (doubleTap.recordTap(type, ev.clientX, ev.clientY, performance.now())) {
+          handleCanvasDoubleGesture(ev.clientX, ev.clientY);
+          return;
+        }
       }
+    }
+
+    // Outdoor short tap anywhere outside the cabin (not a drag or long-press) -> bloom fireworks!
+    if (outdoorActive && !longPressMoved && movedDist <= 14 && heldMs < 540 && type !== 'cabin_return') {
+      launchOutdoorFireworkAt(ev.clientX, ev.clientY);
     }
   });
 
@@ -1180,14 +1304,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   window.__YUNYUN_CLICK__ = (interact) => {
     if (!interact) return;
     if (interact.type === 'cabin_return') {
-      He('🏠 双击圣诞小屋即可返回温暖的室内哦～', 2000);
-      return;
-    }
-    if (interact.type === 'outdoor_sky') {
-      soundEngine.unlock();
-      outdoorWorld.summonSleighNow();
-      ge?.playBellJingle?.();
-      He('🦌 叮叮当！圣诞老人驾着驯鹿雪橇划过动态极光夜空啦～', 2400);
+      // Single-tapping cabin stays silent outdoors (no prompt box); double-tap returns indoors cleanly
       return;
     }
     if (interact.type === 'cake') {
@@ -1218,11 +1335,18 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     }
   };
 
+  // Additive gyro delta tracker so manual drag and phone gyroscope work harmoniously together
+  let prevGyroYaw = 0;
+  let prevGyroPitch = 0;
+
   // =========================================================================
   // 5. PER-FRAME TICK + ADAPTIVE FPS GOVERNOR + OUTDOOR/INDOOR DISPATCH
   // =========================================================================
   window.__YUNYUN_TICK__ = (elapsed: number, dt: number) => {
     const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+
+    // Pause hidden 3D pass completely while Snowletter cinema covers viewport at opacity 1
+    window.__YUNYUN_PAUSE_3D__ = snowletterCinema.isBackgroundPaused();
 
     // Adaptive FPS governor: monitors real frame pacing and steps down pixelRatio smoothly if lagging
     if (perfTier < 2 && elapsed > 1.2) {
@@ -1248,14 +1372,27 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       }
     }
 
-    // Subtle mobile gyroscope parallax (drives native camera parallax smoothly both indoors & outdoors!)
+    // Smooth gimbal-lock-free mobile gyroscope 3D parallax (moves camera unmistakably both indoors & outdoors!)
     if (gyro.isActive()) {
       const gTilt = gyro.step(safeDt);
       ct.pointerNDC.x = gTilt.x;
       ct.pointerNDC.y = gTilt.y;
-      if (!ct.detailView && !outdoorActive) {
-        ct.targetYaw = THREE.MathUtils.clamp(gTilt.x * 0.075, -0.1, 0.1);
-        ct.targetPitch = THREE.MathUtils.clamp(gTilt.y * 0.045, -0.06, 0.06);
+
+      const targetGyroYaw = THREE.MathUtils.clamp(gTilt.x * 0.22, -0.22, 0.22);
+      const targetGyroPitch = THREE.MathUtils.clamp(gTilt.y * 0.1, -0.1, 0.1);
+      if (!ct.detailView) {
+        ct.targetYaw = THREE.MathUtils.clamp(
+          ct.targetYaw + (targetGyroYaw - prevGyroYaw),
+          -0.24,
+          0.24,
+        );
+        ct.targetPitch = THREE.MathUtils.clamp(
+          ct.targetPitch + (targetGyroPitch - prevGyroPitch),
+          -0.1,
+          0.12,
+        );
+        prevGyroYaw = targetGyroYaw;
+        prevGyroPitch = targetGyroPitch;
       }
     }
 
@@ -1472,8 +1609,24 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     relightCandles: relightAllCandles,
     enterOutdoorWorld: () => setWorldMode(true),
     exitOutdoorWorld: () => setWorldMode(false),
+    launchOutdoorFirework: (x = window.innerWidth * 0.52, y = window.innerHeight * 0.34) => {
+      launchOutdoorFireworkAt(x, y);
+    },
+    triggerSnowletterCinema: () => triggerSnowletterFromOutdoor(),
+    stopSnowletterCinema: () => {
+      snowletterCinema.stop();
+      window.__YUNYUN_PAUSE_3D__ = false;
+    },
     getState: () => ({
       outdoorActive,
+      sleighProgress: outdoorWorld.getSleighProgress(),
+      activeFireworks: fireworksLayer.activeCount(),
+      snowletterPlaying: snowletterCinema.isPlaying(),
+      gyroActive: gyro.isActive(),
+      gyroListening: gyro.isListening(),
+      gyroPermission: gyro.getPermissionState(),
+      orbitYaw: ct.orbitYaw,
+      orbitPitch: ct.orbitPitch,
       fireAudioEnabled: fireAudio.isEnabled(),
       detailView: ct.detailView,
       allCandlesOut,
@@ -1497,22 +1650,59 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   soundEngine.startSpeakerMusic();
   syncSpeakerDockUI();
 
-  const unlockEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'] as const;
-  let gyroPermTried = false;
-  const onFirstGestureUnlock = (ev: Event): void => {
+  // Audio unlocks on any user interaction event
+  const audioUnlockEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'] as const;
+  const onAudioUnlock = (): void => {
     soundEngine.unlock();
-    if (!gyroPermTried && (ev.type === 'click' || ev.type === 'touchend')) {
-      gyroPermTried = true;
-      void gyro.requestPermissionOnGesture();
-    }
-    if (soundEngine.isAudioUnlocked() && gyroPermTried) {
-      for (const evt of unlockEvents) {
-        window.removeEventListener(evt, onFirstGestureUnlock, true);
+    if (soundEngine.isAudioUnlocked()) {
+      for (const evt of audioUnlockEvents) {
+        window.removeEventListener(evt, onAudioUnlock, true);
       }
     }
   };
-  for (const evt of unlockEvents) {
-    window.addEventListener(evt, onFirstGestureUnlock, { capture: true, passive: true });
+  for (const evt of audioUnlockEvents) {
+    window.addEventListener(evt, onAudioUnlock, { capture: true, passive: true });
+  }
+
+  // iOS Safari 13+ requires DeviceOrientationEvent.requestPermission() synchronously inside a real `click`
+  // (NOT touchend/pointerdown!). Trigger automatically on first click anywhere AND offer a subtle iOS-only pill.
+  const syncIosGyroPill = (): void => {
+    const show = needsIosMotionPermission() && gyro.getPermissionState() === 'prompt-needed';
+    iosGyroPill.classList.toggle('hidden', !show);
+  };
+  syncIosGyroPill();
+
+  const requestIosGyroFromClick = (ev: Event): void => {
+    if (ev.target === iosGyroPill) return;
+    if (!needsIosMotionPermission()) return;
+    if (gyro.isListening() || gyro.getPermissionState() === 'denied') {
+      syncIosGyroPill();
+      window.removeEventListener('click', requestIosGyroFromClick, true);
+      canvasWrap.removeEventListener('click', requestIosGyroFromClick);
+      return;
+    }
+    void gyro.requestPermissionOnClick().then((granted) => {
+      syncIosGyroPill();
+      if (granted || gyro.getPermissionState() === 'denied') {
+        window.removeEventListener('click', requestIosGyroFromClick, true);
+        canvasWrap.removeEventListener('click', requestIosGyroFromClick);
+      }
+    });
+  };
+
+  if (needsIosMotionPermission()) {
+    window.addEventListener('click', requestIosGyroFromClick, { capture: true });
+    canvasWrap.addEventListener('click', requestIosGyroFromClick);
+    iosGyroPill.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      soundEngine.unlock();
+      void gyro.requestPermissionOnClick().then((granted) => {
+        syncIosGyroPill();
+        if (granted) {
+          He('🧭 已开启手机体感视角，轻轻转动手机试试看吧～', 2200);
+        }
+      });
+    });
   }
 }
 
