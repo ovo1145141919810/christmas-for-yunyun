@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { buildSealedKeepsakePayload } from './keepsake-letter.mjs';
 
@@ -68,8 +69,8 @@ html = replaceFirst(
 //    - 0.32x mobile / 0.5x desktop UnrealBloomPass & disable 12-tap FXAA pass on mobile Retina screens
 html = replaceExactOnce(
   html,
-  `ir=new Yv({antialias:!0,powerPreference:"high-performance",preserveDrawingBuffer:!0});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,2));`,
-  `const __isMob=window.innerWidth<=980||/Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent);ir=new Yv({antialias:!1,powerPreference:"high-performance",preserveDrawingBuffer:!1});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,__isMob?1.05:1.5));`,
+  `const $e=new Kn(40,window.innerWidth/window.innerHeight,.1,40),ir=new Yv({antialias:!0,powerPreference:"high-performance",preserveDrawingBuffer:!0});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,2));`,
+  `const __isMob=window.innerWidth<=980||/Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent),$e=new Kn(40,window.innerWidth/window.innerHeight,.1,40),ir=new Yv({antialias:!1,powerPreference:"high-performance",preserveDrawingBuffer:!1});ir.setPixelRatio(Math.min(window.devicePixelRatio||1,__isMob?1.05:1.5));`,
   'renderer fast-clear and mobile/Android DPR',
 );
 
@@ -319,8 +320,15 @@ html = replaceLast(
   'body addon script tag',
 );
 
+// Validate the assembled inline module script parses with zero JS SyntaxErrors before writing!
+const scriptMatch = html.match(/<script type="module" crossorigin>([\s\S]*?)<\/script>/);
+if (!scriptMatch) {
+  throw new Error('[assemble-parlour] Could not locate main inline module script for syntax check');
+}
+new vm.Script(scriptMatch[1], { filename: 'dist/index.html#inline-module' });
+
 fs.mkdirSync(distDir, { recursive: true });
 fs.writeFileSync(outHtmlPath, html, 'utf8');
 console.log(
-  `[assemble-parlour] Wrote ${outHtmlPath} (${(Buffer.byteLength(html, 'utf8') / 1024 / 1024).toFixed(2)} MB)`,
+  `[assemble-parlour] Wrote ${outHtmlPath} (${(Buffer.byteLength(html, 'utf8') / 1024 / 1024).toFixed(2)} MB) [JS syntax OK]`,
 );
