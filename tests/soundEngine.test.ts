@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { getPlaylist, midiToFreq, normalizeVoiceAmplitude } from '../src/audio/soundEngine';
+import { describe, expect, it, vi } from 'vitest';
+import { BUILTIN_SONGS } from '../src/config/themes';
+import {
+  ChristmasSoundEngine,
+  getPlaylist,
+  midiToFreq,
+  normalizeVoiceAmplitude,
+} from '../src/audio/soundEngine';
 
 describe('soundEngine helpers', () => {
   it('converts standard MIDI note A4 (69) to 440Hz', () => {
@@ -7,11 +13,70 @@ describe('soundEngine helpers', () => {
     expect(midiToFreq(81)).toBeCloseTo(880, 4);
   });
 
-  it('provides at least 4 built-in classic Christmas tracks', () => {
+  it('uses the custom Ghiblian Magic MP3 track in the gramophone playlist while keeping 4 fallback scores', () => {
     const tracks = getPlaylist();
-    expect(tracks.length).toBeGreaterThanOrEqual(4);
-    expect(tracks.map((t) => t.id)).toContain('jingle-bells');
-    expect(tracks.map((t) => t.id)).toContain('silent-night');
+    expect(tracks.length).toBe(1);
+    expect(tracks[0].id).toBe('ghiblian-magic');
+    expect(tracks[0].mp3Url).toBe('./audio/gramophone-bg.mp3');
+
+    expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(4);
+    expect(BUILTIN_SONGS.map((t) => t.id)).toContain('jingle-bells');
+    expect(BUILTIN_SONGS.map((t) => t.id)).toContain('silent-night');
+  });
+
+  it('preserves custom MP3 audio when initial autoplay is blocked and plays it cleanly on unlock()', async () => {
+    const playMock = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Autoplay blocked'), { name: 'NotAllowedError' }))
+      .mockResolvedValueOnce(undefined);
+    const pauseMock = vi.fn();
+
+    class MockAudio {
+      src: string;
+      loop = false;
+      preload = '';
+      volume = 1;
+      paused = true;
+      currentTime = 0;
+      private listeners: Record<string, Array<() => void>> = {};
+      constructor(src: string) {
+        this.src = src;
+      }
+      addEventListener(evt: string, fn: () => void) {
+        (this.listeners[evt] ||= []).push(fn);
+      }
+      play() {
+        return playMock().then(() => {
+          this.paused = false;
+          for (const fn of this.listeners.playing ?? []) fn();
+        });
+      }
+      pause() {
+        this.paused = true;
+        pauseMock();
+      }
+    }
+
+    const origAudio = globalThis.Audio;
+    Object.defineProperty(globalThis, 'Audio', { value: MockAudio, configurable: true });
+    try {
+      const engine = new ChristmasSoundEngine();
+      engine.startSpeakerMusic();
+      await Promise.resolve();
+      expect(engine.isMusicPlaying()).toBe(true);
+      expect(engine.isAudioUnlocked()).toBe(false);
+
+      engine.unlock();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(playMock).toHaveBeenCalledTimes(2);
+      expect(engine.isAudioUnlocked()).toBe(true);
+
+      engine.stopSpeakerMusic();
+      expect(pauseMock).toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(globalThis, 'Audio', { value: origAudio, configurable: true });
+    }
   });
 
   it('normalizes silent and loud time-domain voice frames into [0, 1]', () => {

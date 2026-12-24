@@ -26,7 +26,14 @@ export const GIFT_CONFIG = {
     '🕯️ 吹灭第 3 根蜡烛！愿望的星光正在悄悄汇聚 ✨',
     '🕯️ 还剩最后 1 根蜡烛啦，再轻轻吹一口气！',
   ],
-  customSongs: [] as SongEntry[],
+  customSongs: [
+    {
+      id: 'ghiblian-magic',
+      title: 'Ghiblian Magic',
+      subtitle: '冬日初雪 · 专属留声机',
+      mp3Url: './audio/gramophone-bg.mp3',
+    },
+  ] as SongEntry[],
 };
 
 export const BUILTIN_SONGS: SongEntry[] = [

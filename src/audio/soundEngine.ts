@@ -163,6 +163,9 @@ export class ChristmasSoundEngine {
   private noteIndex = 0;
   private seqTimer: number | null = null;
   private mp3Audio: HTMLAudioElement | null = null;
+  private mp3SourceNode: MediaElementAudioSourceNode | null = null;
+  private mp3GainNode: GainNode | null = null;
+  private mp3PlaybackStarted = false;
 
   // Fairy voice player
   private voiceAudio: HTMLAudioElement | null = null;
@@ -191,53 +194,70 @@ export class ChristmasSoundEngine {
         }
       };
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
-  /** Softly ducks music volume while microphone is listening for candle blowing */
+  /** Softly ducks music volume while microphone is listening for candle blowing or fairy speaks */
   setMusicDuck(ducked: boolean): void {
     this.musicDucked = ducked;
-    if (this.mp3Audio) {
-      this.mp3Audio.volume = ducked ? 0.18 : 0.7;
+    this.applyMp3Gain();
+  }
+
+  private applyMp3Gain(): void {
+    const target = this.fairySpeaking || this.musicDucked ? 0.18 : 0.78;
+    if (this.mp3GainNode && this.ctx) {
+      this.mp3GainNode.gain.setTargetAtTime(target, this.ctx.currentTime, 0.14);
+    } else if (this.mp3Audio) {
+      this.mp3Audio.volume = target;
     }
   }
 
   unlock(): void {
     const ctx = this.ensureContext();
-    if (!ctx) return;
 
-    // Synchronous 1-sample silent buffer kickstart forces iOS Safari WebKit to unlock AudioContext immediately
-    if (ctx.state === 'suspended') {
-      try {
-        const silent = ctx.createBuffer(1, 1, 22050);
-        const src = ctx.createBufferSource();
-        src.buffer = silent;
-        src.connect(ctx.destination);
-        src.start(0);
-      } catch {
-        // Ignore if context forbids buffer creation before resume
+    if (ctx) {
+      // Synchronous 1-sample silent buffer kickstart forces iOS Safari WebKit to unlock AudioContext immediately
+      if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
+        try {
+          const silent = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = silent;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch {
+          // Ignore if context forbids buffer creation before resume
+        }
+        void ctx
+          .resume()
+          .then(() => {
+            if (this.musicPlaying && !this.mp3Audio && this.seqTimer === null && ctx.state === 'running') {
+              this.runSequencerStep();
+            }
+          })
+          .catch(() => {});
+      } else if (ctx.state === 'running' && this.musicPlaying && !this.mp3Audio && this.seqTimer === null) {
+        this.runSequencerStep();
       }
-      void ctx
-        .resume()
-        .then(() => {
-          if (this.musicPlaying && !this.mp3Audio && this.seqTimer === null && ctx.state === 'running') {
-            this.runSequencerStep();
-          }
-        })
-        .catch(() => {});
-    } else if (ctx.state === 'running' && this.musicPlaying && !this.mp3Audio && this.seqTimer === null) {
-      this.runSequencerStep();
     }
 
-    if (this.musicPlaying && this.mp3Audio && this.mp3Audio.paused) {
-      void this.mp3Audio.play().catch(() => {});
+    if (this.musicPlaying && this.mp3Audio && (this.mp3Audio.paused || !this.mp3PlaybackStarted)) {
+      this.applyMp3Gain();
+      void this.mp3Audio
+        .play()
+        .then(() => {
+          this.mp3PlaybackStarted = true;
+        })
+        .catch(() => {});
     }
   }
 
   isAudioUnlocked(): boolean {
+    if (this.mp3Audio) {
+      return this.mp3PlaybackStarted && !this.mp3Audio.paused;
+    }
     return !!this.ctx && this.ctx.state === 'running';
   }
 
@@ -288,13 +308,52 @@ export class ChristmasSoundEngine {
     if (song.mp3Url) {
       const audio = new Audio(song.mp3Url);
       audio.loop = true;
-      audio.volume = 0.7;
+      audio.preload = 'auto';
+      audio.volume = this.fairySpeaking || this.musicDucked ? 0.18 : 0.78;
+      (audio as unknown as { playsInline?: boolean }).playsInline = true;
       this.mp3Audio = audio;
-      audio.play().catch(() => {
-        // Fallback to synthesized score if MP3 missing or blocked
-        this.mp3Audio = null;
-        if (ctx) this.runSequencerStep();
+      this.mp3PlaybackStarted = false;
+
+      // Route through Web Audio GainNode when available so volume ducking works even on iOS Safari
+      if (ctx && typeof ctx.createMediaElementSource === 'function') {
+        try {
+          const srcNode = ctx.createMediaElementSource(audio);
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = this.fairySpeaking || this.musicDucked ? 0.18 : 0.78;
+          srcNode.connect(gainNode).connect(ctx.destination);
+          this.mp3SourceNode = srcNode;
+          this.mp3GainNode = gainNode;
+          audio.volume = 1;
+        } catch {
+          this.mp3SourceNode = null;
+          this.mp3GainNode = null;
+        }
+      }
+
+      audio.addEventListener('playing', () => {
+        if (this.mp3Audio === audio) {
+          this.mp3PlaybackStarted = true;
+        }
       });
+
+      // Only fall back to synthesized melodies if the audio file genuinely failed to load (NOT autoplay block!)
+      audio.addEventListener('error', () => {
+        if (this.mp3Audio !== audio || !this.musicPlaying) return;
+        this.teardownMp3Nodes();
+        if (ctx && ctx.state === 'running') this.runSequencerStep();
+      });
+
+      void audio
+        .play()
+        .then(() => {
+          if (this.mp3Audio === audio) {
+            this.mp3PlaybackStarted = true;
+          }
+        })
+        .catch(() => {
+          // Autoplay blocked before first gesture (iOS Safari / Chrome / WeChat):
+          // Keep mp3Audio ready so unlock() plays the real MP3 immediately on first tap!
+        });
       return;
     }
 
@@ -308,17 +367,38 @@ export class ChristmasSoundEngine {
     }
   }
 
-  stopSpeakerMusic(): void {
-    this.musicPlaying = false;
-    if (this.seqTimer !== null) {
-      window.clearTimeout(this.seqTimer);
-      this.seqTimer = null;
+  private teardownMp3Nodes(): void {
+    this.mp3PlaybackStarted = false;
+    if (this.mp3SourceNode) {
+      try {
+        this.mp3SourceNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.mp3SourceNode = null;
+    }
+    if (this.mp3GainNode) {
+      try {
+        this.mp3GainNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.mp3GainNode = null;
     }
     if (this.mp3Audio) {
       this.mp3Audio.pause();
       this.mp3Audio.currentTime = 0;
       this.mp3Audio = null;
     }
+  }
+
+  stopSpeakerMusic(): void {
+    this.musicPlaying = false;
+    if (this.seqTimer !== null) {
+      window.clearTimeout(this.seqTimer);
+      this.seqTimer = null;
+    }
+    this.teardownMp3Nodes();
   }
 
   private runSequencerStep(): void {
@@ -403,6 +483,7 @@ export class ChristmasSoundEngine {
     const ctx = this.ensureContext();
     this.stopFairyVoice();
     this.fairySpeaking = true;
+    this.applyMp3Gain();
 
     // Try loading user's recording files (.mp3 / .m4a / .wav) when enabled
     if (GIFT_CONFIG.fairyVoiceEnabled) {
@@ -430,6 +511,7 @@ export class ChristmasSoundEngine {
 
           audio.onended = () => {
             this.fairySpeaking = false;
+            this.applyMp3Gain();
             onEnded();
           };
           await audio.play();
@@ -445,6 +527,7 @@ export class ChristmasSoundEngine {
     this.playBlessingFanfare();
     this.fallbackSpeechTimer = window.setTimeout(() => {
       this.fairySpeaking = false;
+      this.applyMp3Gain();
       onEnded();
     }, 6200);
     return 'fallback';
@@ -452,6 +535,7 @@ export class ChristmasSoundEngine {
 
   stopFairyVoice(): void {
     this.fairySpeaking = false;
+    this.applyMp3Gain();
     if (this.fallbackSpeechTimer !== null) {
       window.clearTimeout(this.fallbackSpeechTimer);
       this.fallbackSpeechTimer = null;

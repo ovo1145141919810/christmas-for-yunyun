@@ -1,7 +1,7 @@
 import './styles/yunyun-addon.css';
 import { MicrophoneBlowDetector, advanceBlowProgress } from './audio/blowDetector';
 import { RealisticFireAudio } from './audio/fireAudio';
-import { ChristmasSoundEngine } from './audio/soundEngine';
+import { ChristmasSoundEngine, getPlaylist } from './audio/soundEngine';
 import { GIFT_CONFIG } from './config/themes';
 import {
   createInstancedGlbPool,
@@ -1080,12 +1080,16 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   const btnSpeakerDock = document.getElementById('btn-yunyun-speaker');
   const speakerLabelEl = document.getElementById('yunyun-speaker-text');
+  const btnNextSongDock = document.getElementById('btn-yunyun-next');
+  if (btnNextSongDock && getPlaylist().length <= 1) {
+    btnNextSongDock.style.display = 'none';
+  }
 
   const syncSpeakerDockUI = (): void => {
     const playing = soundEngine.isMusicPlaying();
     if (btnSpeakerDock) btnSpeakerDock.classList.toggle('active', playing);
     if (speakerLabelEl) {
-      speakerLabelEl.textContent = playing ? soundEngine.getCurrentSong().title.split(' ')[0] : '圣诞歌';
+      speakerLabelEl.textContent = playing ? soundEngine.getCurrentSong().title : '留声机';
     }
   };
 
