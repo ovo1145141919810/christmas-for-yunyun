@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSealedKeepsakePayload } from './keepsake-letter.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -40,12 +41,14 @@ function replaceFirst(source, target, replacement, label) {
   return source.slice(0, idx) + replacement + source.slice(idx + target.length);
 }
 
-// 1. Mobile landscape viewport-fit=cover & personalized title in main <head>
+// 1. Mobile landscape viewport-fit=cover, personalized title & encrypted heart keepsake letter (pass: 1030)
+//    Note: script#winter-parlour-letter-v1 MUST appear BEFORE the main inline <script type="module"> so Mr === true!
+const sealedHeartPayloadJson = JSON.stringify(buildSealedKeepsakePayload()).replace(/</g, '\\u003c');
 html = replaceFirst(
   html,
   `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />\n  <title>松影平安夜 · 圣诞壁炉互动壁纸</title>`,
-  `<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />\n  <title>松影平安夜 · 送给 Yunyun 的圣诞小屋</title>\n  <link rel="stylesheet" href="./assets/yunyun-addon.css" />`,
-  'head viewport & title',
+  `<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />\n  <title>松影平安夜 · 送给 Yunyun 的圣诞小屋</title>\n  <link rel="stylesheet" href="./assets/yunyun-addon.css" />\n  <script id="winter-parlour-letter-v1" type="application/json">${sealedHeartPayloadJson}</script>`,
+  'head viewport, title & sealed heart keepsake letter',
 );
 
 // 2. GPU & Startup Performance Optimizations:
@@ -193,10 +196,12 @@ html = replaceExactOnce(
   'Gp outdoor fast-path camera and culling guard',
 );
 
+// Keep the parlour overview open on initial entry instead of auto-popping the heartbox password dialog;
+// Yunyun unlocks the sealed heartbox naturally when clicking the Rose Enamel Heart Keepsake Box!
 html = replaceExactOnce(
   html,
   `Zr.uniforms.amount.value=Qt.smoothstep(g,.62,1)),Vr.render()}Mr&&(Ai("heartbox"),Pi.show());Gp();</script>`,
-  `Zr.uniforms.amount.value=Qt.smoothstep(g,.62,1)),window.__YUNYUN_TICK__?.(t,n),Vr.render()}window.__PARLOUR__={THREE:{Group:vt,Mesh:L,InstancedMesh:ja,MeshStandardMaterial:lt,MeshBasicMaterial:tn,ShaderMaterial:Ue,BufferGeometry:Ft,BufferAttribute:Se,Float32BufferAttribute:xt,Vector3:N,Quaternion:Qa,Matrix4:xe,Color:At,PointLight:gn,HemisphereLight:sm,DirectionalLight:lm,PlaneGeometry:De,SphereGeometry:Et,BoxGeometry:Gt,CylinderGeometry:Zt,ConeGeometry:En,CanvasTexture:Ae,SRGBColorSpace:le,PointsMaterial:Lh,Points:Va,AdditiveBlending:Lr,DoubleSide:Bt,MathUtils:Qt},scene:ns,camera:$e,renderer:ir,composer:Vr,bloomPass:SS,canvasWrap:Os,Hd,createWinterSkyMat:v5,createSleigh:n8,Pt,Pd,hr,R0,ct,Ai,He,rn,ge,q0,Op};window.dispatchEvent(new CustomEvent("parlour:ready"));Mr&&(Ai("heartbox"),Pi.show());Gp();</script>`,
+  `Zr.uniforms.amount.value=Qt.smoothstep(g,.62,1)),window.__YUNYUN_TICK__?.(t,n),Vr.render()}window.__PARLOUR__={THREE:{Group:vt,Mesh:L,InstancedMesh:ja,MeshStandardMaterial:lt,MeshBasicMaterial:tn,ShaderMaterial:Ue,BufferGeometry:Ft,BufferAttribute:Se,Float32BufferAttribute:xt,Vector3:N,Quaternion:Qa,Matrix4:xe,Color:At,PointLight:gn,HemisphereLight:sm,DirectionalLight:lm,PlaneGeometry:De,SphereGeometry:Et,BoxGeometry:Gt,CylinderGeometry:Zt,ConeGeometry:En,CanvasTexture:Ae,SRGBColorSpace:le,PointsMaterial:Lh,Points:Va,AdditiveBlending:Lr,DoubleSide:Bt,MathUtils:Qt},scene:ns,camera:$e,renderer:ir,composer:Vr,bloomPass:SS,canvasWrap:Os,Hd,createWinterSkyMat:v5,createSleigh:n8,Pt,Pd,hr,R0,ct,Ai,He,rn,ge,q0,Op};window.dispatchEvent(new CustomEvent("parlour:ready"));Gp();</script>`,
   'Gp tick and extended __PARLOUR__ bridge',
 );
 
