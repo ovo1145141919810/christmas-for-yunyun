@@ -133,15 +133,15 @@ export function mapRelativeScreenAnglesToParallax(
   pitchDeg: number,
   yawDeg: number,
   rollDeg: number,
-  maxTiltDeg = 14,
-  deadzoneDeg = 0.55,
+  maxTiltDeg = 12,
+  deadzoneDeg = 0.5,
 ): GyroParallaxOutput {
   if (!Number.isFinite(pitchDeg) || !Number.isFinite(yawDeg) || !Number.isFinite(rollDeg)) {
     return { x: 0, y: 0 };
   }
   const denom = Math.max(5, maxTiltDeg);
-  // Turning phone left/right (yaw) OR tilting left/right (roll) smoothly pans horizontally
-  const combinedHoriz = yawDeg - rollDeg * 0.45;
+  // Turning phone left/right (yaw) OR tilting/rolling left/right smoothly pans horizontally
+  const combinedHoriz = yawDeg - rollDeg * 0.65;
   const x = clamp(applyDeadzone(combinedHoriz, deadzoneDeg) / denom, -1, 1);
   const y = clamp(applyDeadzone(pitchDeg, deadzoneDeg) / denom, -1, 1);
   return { x, y };

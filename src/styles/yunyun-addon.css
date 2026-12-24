@@ -219,16 +219,16 @@ textarea {
 /* Subtle iOS-only ghost pill beside 交互菜单 to grant iOS motion sensor permission in 1 tap */
 #yunyun-ios-gyro-pill {
   position: fixed;
-  right: max(116px, calc(env(safe-area-inset-right) + 114px));
-  bottom: max(14px, env(safe-area-inset-bottom));
+  right: max(124px, calc(env(safe-area-inset-right) + 124px));
+  bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 26;
-  padding: 6px 12px;
+  padding: 7px 12px;
   border-radius: 999px;
   border: 1px solid rgba(255, 224, 176, 0.34);
   background: rgba(16, 20, 22, 0.56);
   backdrop-filter: blur(10px);
   color: rgba(250, 238, 220, 0.88);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   letter-spacing: 0.03em;
   transition: opacity 0.25s ease, transform 0.15s ease;

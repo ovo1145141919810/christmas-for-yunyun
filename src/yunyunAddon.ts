@@ -408,6 +408,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   });
 
   const controlDock = document.getElementById('control-dock');
+  const restoreMenuBtn = document.getElementById('btn-restore-ui');
   const wallPalette = document.getElementById('wall-palette');
 
   const setWorldMode = (goOutdoor: boolean): void => {
@@ -437,7 +438,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         fairyPanel.classList.add('hidden');
         document.getElementById('toast')?.classList.add('hidden');
         document.getElementById('hover-tip')?.classList.add('hidden');
-        if (controlDock) controlDock.style.opacity = '0.78';
+        if (controlDock) controlDock.style.display = 'none';
+        if (restoreMenuBtn) restoreMenuBtn.style.display = 'none';
         if (wallPalette) wallPalette.style.display = 'none';
         ge?.playBellJingle?.();
         rn('window');
@@ -457,7 +459,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         // Keep indoor aurora strictly consistent with the outdoor aurora night sky!
         ct.weatherMode = savedIndoorWeather === 1 ? 2 : 2;
         fireAudio.setOutdoorMode(false);
-        if (controlDock) controlDock.style.opacity = '';
+        if (controlDock) controlDock.style.display = '';
+        if (restoreMenuBtn) restoreMenuBtn.style.display = '';
         if (wallPalette) wallPalette.style.display = '';
         ge?.playSparkleChime?.(true);
         He('🏠 回到温暖的圣诞小屋啦～', 2000);
