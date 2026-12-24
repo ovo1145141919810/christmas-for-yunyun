@@ -384,8 +384,8 @@ export class ChristmasSoundEngine {
     }
 
     // Graceful fallback when user hasn't dropped their recording yet:
-    // Play a sparkling fairy blessing chime and keep lip-sync animation alive for subtitle reading
-    this.playFairySparkleChime();
+    // Play our celebratory blessing fanfare and keep lip-sync animation alive for subtitle reading
+    this.playBlessingFanfare();
     this.fallbackSpeechTimer = window.setTimeout(() => {
       this.fairySpeaking = false;
       onEnded();

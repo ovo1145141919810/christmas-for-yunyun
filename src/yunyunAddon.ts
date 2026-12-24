@@ -763,26 +763,26 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     width: 0.62,
   };
 
-  // --- 3E. LAZY-LOADED ANIME-BOY CHRISTMAS ELF (ZERO STARTUP STUTTER!) ---
+  // --- 3E. PRE-COMPILED ANIME-BOY CHRISTMAS ELF (ZERO SHADER RECOMPILE / ZERO FREEZE!) ---
+  // Keep fairyWrap permanently visible (NO PointLight toggling!) so NUM_POINT_LIGHTS never changes
+  // and Three.js never recompiles all scene PBR shaders when the 5th candle blows out!
   const fairyWrap = new THREE.Group();
   fairyWrap.name = 'yunyun_anime_elf_boy';
   fairyWrap.position.set(-0.26, TABLE_Y + 0.31, 0.16);
-  fairyWrap.visible = false;
+  fairyWrap.visible = true;
   Pd.add(fairyWrap);
 
   const elfSpinGroup = new THREE.Group();
   elfSpinGroup.name = 'yunyun_elf_spin_inner';
+  elfSpinGroup.scale.setScalar(0.0001);
   fairyWrap.add(elfSpinGroup);
-
-  const fairyLight = new THREE.PointLight(0xffe0b2, 0, 1.1, 2);
-  fairyLight.position.set(0, 0.08, 0.24);
-  fairyWrap.add(fairyLight);
 
   const fairyHitbox = createHitboxMesh(THREE, 0.36, 0.44, 0.32, 0.21, {
     type: 'fairy',
     isTableProp: true,
     label: '🧚 点击专属圣诞小精灵，再听一遍悄悄话',
   });
+  fairyHitbox.visible = false;
   fairyWrap.add(fairyHitbox);
   Pt.interactables.push(fairyHitbox);
 
@@ -796,6 +796,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     width: 0.82,
   };
 
+  let elfVisible = false;
   let elfWingLeft: any = null;
   let elfWingRight: any = null;
   let elfMouth: any = null;
@@ -808,7 +809,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         castShadow: false,
         receiveShadow: false,
         emissiveScale: 0.16,
-      }).then((elfGlb) => {
+      }).then(async (elfGlb) => {
         elfGlb.root.traverse((obj: any) => {
           if (obj.isMesh && obj.material) {
             const m = obj.material;
@@ -826,15 +827,27 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
         elfMouth = elfGlb.nodesByName.get('mouth');
         elfWandArm = elfGlb.nodesByName.get('wand_arm');
         recenterPivotFromFirstChild(elfWandArm);
+        // Pre-compile elf shaders asynchronously in background so blowout entrance has 0ms GPU hitch!
+        if (typeof renderer.compileAsync === 'function') {
+          try {
+            await renderer.compileAsync(fairyWrap, camera, scene);
+          } catch {
+            // Safe fallback if driver doesn't support async parallel shader compile
+          }
+        }
+        // Hide elfSpinGroup ONLY after pre-compilation (zero lights inside -> zero shader recompile!)
+        if (!elfVisible) {
+          elfSpinGroup.visible = false;
+        }
       });
     }
     return elfLoadPromise;
   };
 
-  // Pre-load elf quietly in background after initial scene renders smoothly
+  // Pre-load & pre-compile elf quietly in background right after initial frames settle
   window.setTimeout(() => {
     void ensureElfLoaded();
-  }, 1400);
+  }, 850);
 
   // Fade out startup loader cleanly once initial visible props are mounted
   await nextAnimFrame();
@@ -924,22 +937,26 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
 
   const triggerFairyEntrance = async (): Promise<void> => {
     allCandlesOut = true;
-    blowDetector.stop();
-    updateMicUI();
     cakePanel.classList.add('hidden');
+    // Defer hardware mic teardown out of this animation frame so WASAPI/CoreAudio never stalls!
+    window.setTimeout(() => {
+      blowDetector.stop();
+      updateMicUI();
+    }, 240);
+
     await ensureElfLoaded();
 
-    fairyWrap.visible = true;
+    elfVisible = true;
+    elfSpinGroup.visible = true;
+    fairyHitbox.visible = true;
     fairyAppearProgress = 0.01;
     rn('cake');
     rn('fairy');
 
-    // Grand celebratory blessing fanfare + rose-gold stardust burst from the cake!
-    soundEngine.playBlessingFanfare();
+    // Celebratory rose-gold stardust burst + smooth camera focus + single unified blessing audio
     const worldPos = new THREE.Vector3();
     fairyWrap.getWorldPosition(worldPos);
-    Pt.spawnMagicBurst(worldPos.add(new THREE.Vector3(0, 0.14, 0)), 78, 0xffd38c, 1.75);
-    Pt.spawnMagicBurst(worldPos, 52, 0xffa8cc, 1.45);
+    Pt.spawnMagicBurst(worldPos.add(new THREE.Vector3(0, 0.14, 0)), 64, 0xffd38c, 1.65);
     showWishBanner();
 
     Ai('fairy');
@@ -982,9 +999,11 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
     blowProgress = 0;
     blowWind = 0;
     blowDetector.resetProgress();
-    fairyWrap.visible = false;
+    elfVisible = false;
+    elfSpinGroup.visible = false;
+    fairyHitbox.visible = false;
+    elfSpinGroup.scale.setScalar(0.0001);
     fairyAppearProgress = 0;
-    fairyLight.intensity = 0;
     fairyPanel.classList.add('hidden');
 
     for (const c of candleFlames) {
@@ -1371,17 +1390,19 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       }
     }
     const flicker = 0.92 + Math.sin(elapsed * 13.0) * 0.05 + Math.cos(elapsed * 21.0) * 0.03;
-    cakeCandleLight.intensity = (litSum / candleFlames.length) * 0.92 * flicker;
+    const candleGlow = (litSum / candleFlames.length) * 0.92 * flicker;
+    // Reuse cakeCandleLight softly as the elf's warm halo when candles are out (zero PointLight count change!)
+    const elfGlow = elfVisible ? (1 - Math.pow(1 - fairyAppearProgress, 3)) * 0.22 : 0;
+    cakeCandleLight.intensity = Math.max(candleGlow, elfGlow);
 
     // 3. Anime-boy Christmas Elf hover, wings, wand wave & voice-synced mouth
-    if (fairyWrap.visible) {
+    if (elfVisible) {
       fairyAppearProgress = Math.min(1, fairyAppearProgress + safeDt * 2.4);
       const easeOut = 1 - Math.pow(1 - fairyAppearProgress, 3);
       const hoverY = Math.sin(elapsed * 2.8) * 0.018;
       elfSpinGroup.position.y = -0.08 + easeOut * 0.08 + hoverY;
       elfSpinGroup.scale.setScalar(0.01 + easeOut * 0.99);
       elfSpinGroup.rotation.y = (1 - easeOut) * Math.PI + Math.sin(elapsed * 1.4) * 0.08;
-      fairyLight.intensity = easeOut * 0.14;
 
       const flapSpeed = soundEngine.isFairySpeaking() ? 19.0 : 12.5;
       const flapAngle = Math.sin(elapsed * flapSpeed) * 0.42;
@@ -1479,7 +1500,7 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       detailView: ct.detailView,
       allCandlesOut,
       litCandles: candleFlames.filter((c) => c.lit).length,
-      fairyVisible: fairyWrap.visible,
+      fairyVisible: elfVisible,
       musicPlaying: soundEngine.isMusicPlaying(),
       currentSong: soundEngine.getCurrentSong().title,
       activeBows: bowBurst.activeCount(),
