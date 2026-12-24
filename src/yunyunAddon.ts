@@ -10,6 +10,10 @@ import {
   type ParlourThreeApi,
 } from './glbLoader';
 import {
+  attachLuxuryTreeDecor,
+  type LuxuryTreeDecorApi,
+} from './scene/luxuryTreeDecor';
+import {
   DoubleTapDetector,
   createOutdoorWinterWorld,
   type OutdoorWorldApi,
@@ -76,22 +80,6 @@ const CANDLE_WICKS: ReadonlyArray<[number, number, number]> = [
   [0.0, 0.585, 0.045],
   [0.042, 0.561, -0.038],
   [0.082, 0.568, 0.025],
-];
-
-// 12 permanent satin pink bows perched cleanly on front-visible spruce branch tips of Pt.treeGroup
-const TREE_BOW_SLOTS: ReadonlyArray<{ u: number; angle: number; scale: number; tiltZ: number }> = [
-  { u: 0.16, angle: 0.65, scale: 0.44, tiltZ: -0.08 },
-  { u: 0.18, angle: 1.38, scale: 0.46, tiltZ: 0.06 },
-  { u: 0.21, angle: 2.08, scale: 0.42, tiltZ: -0.05 },
-  { u: 0.34, angle: 0.85, scale: 0.41, tiltZ: 0.07 },
-  { u: 0.37, angle: 1.62, scale: 0.43, tiltZ: -0.06 },
-  { u: 0.41, angle: 2.26, scale: 0.38, tiltZ: 0.09 },
-  { u: 0.53, angle: 0.68, scale: 0.37, tiltZ: -0.07 },
-  { u: 0.56, angle: 1.32, scale: 0.39, tiltZ: 0.05 },
-  { u: 0.61, angle: 1.98, scale: 0.35, tiltZ: -0.08 },
-  { u: 0.72, angle: 1.02, scale: 0.33, tiltZ: 0.06 },
-  { u: 0.76, angle: 1.68, scale: 0.31, tiltZ: -0.05 },
-  { u: 0.84, angle: 1.35, scale: 0.28, tiltZ: 0.04 },
 ];
 
 const FLAME_VERT = `
@@ -525,20 +513,10 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
   const treeBaseScale = treeGroup ? treeGroup.scale.x : 1.04;
   const treeBaseRotY = treeGroup ? treeGroup.rotation.y : -0.19;
 
-  if (treeGroup) {
-    const treeBowPool = createInstancedGlbPool(bowGlb.root, THREE, TREE_BOW_SLOTS.length);
-    const cr = 0.54;
-    const un = 3.44;
-    TREE_BOW_SLOTS.forEach((slot, idx) => {
-      const r = 1.07 * Math.pow(1 - slot.u, 0.85) + 0.03;
-      const x = Math.cos(slot.angle) * r;
-      const y = cr + slot.u * un;
-      const z = Math.sin(slot.angle) * r;
-      treeBowPool.setInstanceTransform(idx, x, y, z, 0.14, Math.atan2(x, z), slot.tiltZ, slot.scale);
-    });
-    treeBowPool.commit();
-    treeGroup.add(treeBowPool.group);
-  }
+  // Attach opulent couture Christmas tree decor (24 satin bows + dual pearl garlands + crystal drops + star halo + stardust!)
+  const luxuryTreeDecor: LuxuryTreeDecorApi | null = treeGroup
+    ? attachLuxuryTreeDecor(THREE, treeGroup, Pt.starGroup, bowGlb.root)
+    : null;
 
   let burstPool: InstancedGlbPool | null = createInstancedGlbPool(bowGlb.root, THREE, bowBurst.capacity);
   burstPool.group.name = 'yunyun_pink_bow_burst_instanced';
@@ -1304,7 +1282,8 @@ async function initYunyunAddon(bridge: ParlourBridge): Promise<void> {
       fairyPanel.classList.add('hidden');
     }
 
-    // 1. Tree elastic burst & instanced 3D pink bows (0 draw calls when idle!)
+    // 1. Opulent Christmas tree shimmer/halo/stardust + elastic burst & instanced 3D pink bows
+    luxuryTreeDecor?.update(elapsed, safeDt, Boolean(ct.treeLit), Number(ct.starburst || 0));
     const hadActiveBows = bowBurst.activeCount() > 0 || bowBurst.burstProgress > 0;
     if (hadActiveBows) {
       bowBurst.step(safeDt);
