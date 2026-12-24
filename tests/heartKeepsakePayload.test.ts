@@ -45,7 +45,7 @@ describe('Heart keepsake sealed letter payload (christmas-parlour native format)
     const decoded = await decryptWithParlourWebCrypto(payload, '1030');
     expect(decoded.letter).toBe(KEEPSAKE_LETTER_TEXT);
     expect(decoded.letter).toContain('芸芸');
-    expect(decoded.letter).toContain('二十岁');
+    expect(decoded.letter).not.toContain('二十岁');
     expect(decoded.letter).toContain('第一个圣诞节');
     expect(decoded.photo).toBe('');
   });
